@@ -404,3 +404,25 @@ fn the_barrow_slopes_open_after_the_first_tomb_room_and_give_kindling() {
             .contains("leap out of the shadow")
     );
 }
+
+#[test]
+fn a_porter_carries_the_kindling() {
+    // TO_THE_KNOLL recruits Hobb, the porter.
+    let mut g = Game::new(scenario(), 2);
+    g.start();
+    run(&mut g, &TO_THE_KNOLL[..TO_THE_KNOLL.len() - 2]);
+    let out = g.command("gather dead wood").join("\n");
+    assert!(out.contains("Hobb takes it"), "{out}");
+    // Without Hobb, the group carries it itself.
+    let mut g = Game::new(scenario(), 2);
+    g.start();
+    let no_hobb: Vec<&str> = TO_THE_KNOLL[..TO_THE_KNOLL.len() - 2]
+        .iter()
+        .copied()
+        .filter(|c| *c != "recruit hobb")
+        .collect();
+    run(&mut g, &no_hobb);
+    assert_eq!(g.st.scene, "birch_wood");
+    let out = g.command("gather dead wood").join("\n");
+    assert!(out.contains("fat bundle") && !out.contains("Hobb"), "{out}");
+}

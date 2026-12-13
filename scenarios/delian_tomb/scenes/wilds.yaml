@@ -22,6 +22,16 @@ scenes:
           Fallen birch limbs, dead brambles and drifts of dry leaves. It would
           burn well.
         interactions:
+          # A porter carries the bundle; otherwise someone has to.
+          - verbs: [gather, collect, take, pick, bundle, get]
+            if: {all: [{not: {has_item: kindling}}, {capacity: porter}]}
+            minutes: 10
+            text: >-
+              You snap dead branches to length, tear out dry brambles and stuff
+              the gaps with dead leaves, then tie it all into a fat bundle.
+              Hobb takes it, lashes it on top of the rope and sack, and waves
+              off any offer of help.
+            do: [{give_item: kindling}]
           - verbs: [gather, collect, take, pick, bundle, get]
             if: {not: {has_item: kindling}}
             minutes: 10
@@ -147,6 +157,16 @@ scenes:
           Dry brambles, dead leaves and the brittle limbs of a fallen birch.
           It would burn well.
         interactions:
+          # A porter carries the bundle; otherwise someone has to.
+          - verbs: [gather, collect, take, pick, bundle, get]
+            if: {all: [{not: {has_item: kindling}}, {capacity: porter}]}
+            minutes: 10
+            text: >-
+              You break off brittle birch limbs, drag out dead brambles and
+              pack the gaps with dry leaves, then tie it all into a fat bundle.
+              Hobb takes it, lashes it on top of the rope and sack, and waves
+              off any offer of help.
+            do: [{give_item: kindling}]
           - verbs: [gather, collect, take, pick, bundle, get]
             if: {not: {has_item: kindling}}
             minutes: 10
