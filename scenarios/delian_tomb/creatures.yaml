@@ -125,6 +125,7 @@ encounters:
   patrol:
     name: goblin patrol
     attitude: unaware
+    targets_followers: true    # when it ambushes from behind, the rear is hit first
     members:
       - {creature: goblin, count: 3}
     description: Three goblins squabbling over a bone by the fire.

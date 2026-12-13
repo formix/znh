@@ -70,6 +70,12 @@ now uses the v0.1 keys:
 | Multi-word verbs | Phrasal verbs in `verbs:` (5.3) |
 | Map | No engine map. `map.md` is an author's reference to translate and validate the scene flow (2) |
 
+Also settled: every description keeps its light, infravision and touch
+versions; followers stay out of combat unless an encounter has
+`targets_followers` (the patrol does, since it ambushes from behind), each
+follower has a 10% chance to be caught by the blade trap, and every follower
+checks 2d6 morale (base 7) before the first fight in the tomb.
+
 Party rules settled at the same time: hirelings never check morale (no loyalty
 score); followers check morale; when every PC and hireling is down, the
 followers flee.

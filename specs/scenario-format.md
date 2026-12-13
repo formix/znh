@@ -2,7 +2,7 @@
 
 Status: draft. Nothing here is implemented yet. v0.1 folds in the decisions
 taken while translating *The Delian Tomb* (see `scenarios/delian_tomb/`).
-Items marked **[A]** still need a yes or no.
+Items marked **[A]** are details I filled in; they stand unless you object.
 
 ## 0. Terms
 
@@ -81,7 +81,9 @@ dcc_judge as-is.
 ## 4. Text
 
 Every text field accepts either a string or the dcc_judge perception map
-`{light, infravision, touch}`. A string is used for all three. **[A]**
+`{light, infravision, touch}`. A string is used for all three. Every
+description should give all three; a plain string is a shortcut for scenes
+that are always lit.
 
 `{flag.name}`, `{counter.name}` and `{pc.leader}` are substituted at render
 time.
@@ -204,6 +206,7 @@ encounters:
   crypt_guard:
     name: the crypt guard
     attitude: hostile          # hostile | uncertain | unaware | friendly | neutral
+    targets_followers: false   # true: monsters may attack followers (7)
     members:
       - {creature: bugbear, chief: true, name: Grusk}
       - {creature: goblin, count: 3}
@@ -342,6 +345,7 @@ members come back (`move_encounter`), the encounter is no longer defeated.
 | `schedule: {after \| every: minutes, until, do: [...]}` | Timed event; runs while the group is away |
 | `rearm: <trigger id>` | Arm a trap trigger again (also clears `disabled`) |
 | `disable: <trigger id>` | Disarm a trap until `rearm` |
+| `morale: {npc, add: n}` | Change a follower's morale score |
 | `end: ending_id` | Game over or victory |
 
 `move_encounter` moves the encounter as it is, never a fresh copy: wounded
@@ -386,6 +390,16 @@ Characters have **traits** that come from race: halflings are `small` and
 Delian blade is not set off by `light` characters and passes over `small`
 ones. The player sets the marching order (`order brannoc first`).
 
+**Followers and traps.** `who` selectors pick active members only (except
+`all`). In addition, whenever a trap's `damage` fires, **each follower** rolls
+percentile dice and is caught too on a roll under the trap's `followers`
+chance (default 10%). Traits still apply: a `small` follower is not hit by the
+Delian blade.
+
+```yaml
+- damage: {who: {first: 2}, dice: 1d8, followers: 0.25}
+```
+
 ## 7. The group
 
 ```yaml
@@ -401,7 +415,7 @@ party:
 |---|---|---|---|---|
 | PC | 4 | yes | Fully, by order | never |
 | Hireling | 2 | yes | By order; may refuse | never checks morale |
-| Follower | unlimited | no | Not individually | checks morale on danger and may bolt mid-fight |
+| Follower | unlimited | no | Not individually | checks morale (7.1) |
 
 - Play goes on while at least one active member stands. All PCs down is
   `party_down`, and the hirelings carry on.
@@ -411,8 +425,37 @@ party:
   one or more `capacities`. A follower with `torchbearer` holds the light so
   no PC needs a free hand; `porter` adds carry slots; `tracker` keeps the
   trail; `climbing` satisfies `requires: {capacity: climbing}`.
-- In combat, followers stay in the rear and are hit only by `who: all` or a
-  selector that names them. **[A]**
+- Followers stay out of harm's way. In combat, monsters never target them
+  unless the encounter says so with `targets_followers: true` (an ambush from
+  behind, archers, a monster that hunts the weak). Traps can still catch them
+  (6.6).
+
+### 7.1 Follower morale
+
+DCC itself has no 2d6 morale; dcc_judge already uses the old-school 2d6 check
+(design 9.7), so followers use it too.
+
+- **Roll:** 2d6 per follower. A roll equal to or under the morale score holds;
+  a higher roll fails.
+- **Score:** base 7, plus modifiers, capped between 2 and 12:
+
+| Modifier | Value |
+|---|---|
+| Every active member is up and well (none at 0 hp, none below half hp) | +1 |
+| The group leader's Personality modifier **[A]** | -3 to +3 |
+| A group member died in this area **[A]** | -1 |
+| Follower paid or rewarded beyond the usual (an effect `morale: {npc, add}`) **[A]** | +1 |
+| Scenario modifiers (`morale_modifiers` on the scene or encounter) | any |
+
+- **When:**
+  - before the **first encounter of each area** (dungeon), each follower
+    checks before the fight or talk begins;
+  - when an active member drops to 0 hp **[A]**;
+  - when the follower is caught by a trap **[A]**;
+  - when every active member is down: no roll, all followers flee.
+- **Failure:** the follower bolts. It leaves the group and runs to the last
+  safe scene the group passed through, where it waits and can be recruited
+  again once the group returns. **[A]**
 
 ## 8. Modes and combat switching
 
@@ -420,8 +463,10 @@ The engine is always in `exploration` or `combat`.
 
 - **Exploration:** each action costs time; 10 minutes is one turn. Random
   encounters, torches, timed events and trap re-arming advance per turn.
-- **Combat:** round based (DCC: initiative, attacks, morale). The fight costs
-  10 minutes in total when it ends, as in dcc_judge. **[A]**
+- **Combat:** round based (DCC: initiative, attacks, morale). Every fight
+  costs a flat 10 minutes when it ends, whatever its number of rounds. That
+  10 minutes includes searching the bodies, binding wounds and other
+  after-fight actions.
 
 Combat starts when:
 
@@ -518,10 +563,8 @@ Player input that this supports: `look`, `x trapdoor`, `pull up hatch`, `d`,
 
 ## 11. Open questions
 
-1. Keep the three-way `{light, infravision, touch}` text, or start with
-   plain strings and add darkness later?
-2. Should followers ever be attacked in combat other than by `who: all`?
-3. Fight cost: keep dcc_judge's flat 10 minutes per combat?
-
-Settled in v0.1: hirelings have no loyalty score and never check morale;
-followers check morale; code and spec live in `formix/znh`.
+None open. Settled in v0.1: the three-way perception text stays; hirelings
+have no loyalty score and never check morale; followers check 2d6 morale
+(7.1), stay out of combat unless an encounter targets them, and can be caught
+by traps; every fight costs a flat 10 minutes; code and spec live in
+`formix/znh`.
