@@ -35,6 +35,7 @@ flags:
   knows_oath: false        # read the oath carved in the antechamber
   oath_sworn: false        # opened the hidden door by swearing the oath
   made_offering: false     # left an offering in the antechamber brazier
+  knights_blessing: false  # an offering of 2 sp or more: every PC got +1 Luck
   slipped_past: false      # got past the entrance patrol without a fight
   pip_freed: false
   sword_taken: false

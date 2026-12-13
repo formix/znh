@@ -31,7 +31,8 @@ decide whether the dead rise when the sword is taken.
 4. Hall of Offerings: fight the warband. The oath carving is hidden in the
    shadows until the brazier burns: `put kindling in brazier`, then `light
    brazier` from a burning torch. The fire lights the hall (scene state
-   `firelit`) and reveals the carving; then `read oath`, optionally `offer coin`.
+   `firelit`) and reveals the carving; then `read oath`, optionally `offer 2 silver`: the first
+   offering of 2 sp or more gives every PC +1 Luck (once); less is flavour.
    Forgot the kindling? The Barrow Slopes, east of the knoll (area
    `tomb_exterior`, 10 min each way, random encounters), have two more
    bundles' worth: `gather brambles` there. Anything combustible the group
