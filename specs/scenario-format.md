@@ -1,44 +1,65 @@
-# znh scenario format, v0 draft
+# znh scenario format, v0.1 draft
 
-Status: draft for review, step 1 of the plan. Nothing here is implemented yet.
-Items marked **[A]** are proposals that need your yes or no.
+Status: draft. Nothing here is implemented yet. v0.1 folds in the decisions
+taken while translating *The Delian Tomb* (see `scenarios/delian_tomb/`).
+Items marked **[A]** still need a yes or no.
+
+## 0. Terms
+
+| Term | Meaning |
+|---|---|
+| **group** | The players' side only: PCs, hirelings and followers. Never used for monsters. |
+| **active member** | A PC or a hireling. Followers are group members but not active ones. |
+| **encounter** | A band of creatures (monsters or non-joining NPCs) the group meets. It is either **planned** (placed in a scene) or **random** (drawn from a random table). |
+| **defeated** | An encounter none of whose members is still a threat: each is dead, fled, surrendered or pacified. Peaceful outcomes count. |
+| **area** | A named set of scenes, such as a dungeon. Leaving the area means moving to a scene with another area. |
 
 ## 1. Starting point
 
 dcc_judge already has a working adventure format
 (`adventures/elders_secret/adventure.yaml`): YAML, scenes as graph nodes,
 transitions as links, objects with named rules and authored interactions,
-creatures and groups, traps, encounter tables, and saves stored as changes on
-top of an immutable adventure. znh keeps that shape so its content can be
-ported almost line for line.
+creatures, traps, encounter tables, and saves stored as changes on top of an
+immutable adventure. znh keeps that shape so its content can be ported almost
+line for line (dcc_judge `groups` become znh `encounters`).
 
-The big difference is that znh has **no LLM Judge**. In dcc_judge, anything the
-parser does not understand goes to the model. In znh, everything the player can
+The big difference is that znh has **no LLM Judge**. Everything the player can
 do must be resolvable from the scenario data plus built-in verbs. So the format
-adds three things dcc_judge leaves to the model:
+adds:
 
-1. **Vocabulary** on every noun-like element (nouns, adjectives), so a classic
-   parser can resolve `take the rusty key` without guessing.
-2. **General triggers** (event + conditions + effects), replacing the Judge's
-   case-by-case rulings.
-3. **Party roles**: 4 PCs, 2 hirelings and any number of followers, with
+1. **Vocabulary** on every noun-like element (nouns, adjectives) and phrasal
+   verbs, so a classic parser can resolve `put out the burning barn`.
+2. **General triggers** (event + filters + conditions + effects, with an
+   `else` branch), replacing the Judge's case-by-case rulings.
+3. **The group**: 4 PCs, 2 hirelings and any number of followers, with
    followers' capacities usable in conditions.
 
 ## 2. File layout
 
-One scenario is one directory. YAML, UTF-8.
+One scenario is one directory named after the scenario `id`. YAML 1.2,
+UTF-8. (YAML 1.2 matters: a YAML 1.1 reader such as PyYAML reads the key
+`on:` as the boolean `true`. serde_yaml follows 1.2; tools in other languages
+must too, or quote `"on"`.)
 
 ```
 scenarios/<id>/
-  scenario.yaml        # header, party rules, start, globals
+  scenario.yaml        # header, party rules, characters, npcs, globals, endings
   scenes/*.yaml        # optional split: scenes, transitions, objects
-  creatures.yaml       # optional split: creatures, groups, encounter tables
+  creatures.yaml       # optional split: creatures, encounters, random tables
+  flow.md              # scene flow diagram (Mermaid), for authors
+  map.md               # reference map, for authors (see below)
+  NOTES.md             # sources, adaptation notes, expected playthrough
 ```
 
-The loader merges all files; a single `scenario.yaml` is also valid. Shared
-rule tables (weapons, armour, crit, fumble, occupations, reaction...) are not
-part of a scenario: they live in `data/tables/` and are taken from dcc_judge
-as-is.
+The loader merges all YAML files; a single `scenario.yaml` is also valid.
+`flow.md`, `map.md` and `NOTES.md` are never read by the engine.
+`map.md` is a reference used when translating an adventure into the scene
+flow, and to validate that translation (every room is a scene, every door a
+transition). There is no in-game map.
+
+Shared rule tables (weapons, armour, crit, fumble, occupations, reaction...)
+are not part of a scenario: they live in `data/tables/` and are taken from
+dcc_judge as-is.
 
 ## 3. Top level
 
@@ -46,21 +67,21 @@ as-is.
 |---|---|---|
 | `id`, `title`, `version` | yes | Identity. `version` is the format version (`0`). |
 | `start` | yes | `{scene: <id>, time: "08:00", light: lit}` |
-| `party` | no | Party constraints and pre-made characters (section 7) |
+| `party` | no | Group constraints (section 7) |
+| `characters` | no | Recruitable hirelings and followers (section 5.5) |
 | `flags`, `counters` | no | Initial named values; counters may have `thresholds` |
 | `vocabulary` | no | Scenario-wide synonyms (`{lantern: [lamp]}`) |
 | `scenes`, `transitions` | yes | The map |
 | `objects` | no | Objects not placed in a scene yet (spawned by effects) |
-| `creatures`, `groups`, `npcs` | no | Statistics, groups, talking characters |
-| `encounters` | no | Default random encounter table |
+| `creatures`, `encounters`, `npcs` | no | Statistics, encounters, talking characters |
+| `random_tables` | no | Random encounter tables; the one named `default` is used by scenes that don't pick one |
 | `triggers` | no | Global triggers (section 6) |
 | `endings` | no | Win/loss outcomes, each a trigger with `ending: true` |
 
 ## 4. Text
 
 Every text field accepts either a string or the dcc_judge perception map
-`{light, infravision, touch}`. A string is used for all three. **[A]** Keeping
-the map means darkness and infravision work as in dcc_judge with no new design.
+`{light, infravision, touch}`. A string is used for all three. **[A]**
 
 `{flag.name}`, `{counter.name}` and `{pc.leader}` are substituted at render
 time.
@@ -72,22 +93,21 @@ time.
 ```yaml
 - id: crypt
   name: Flooded Crypt
+  area: barrow             # optional; used by trap re-arming and "leaving the dungeon"
   lit: false
   safe: false              # safe scenes: no random encounters, no fights
-  encounters: default      # default | none | <table id>
+  random: default          # default | none | <random table id>
   front_rank: 2            # combat frontage, default 2
   first_visit: "Read once, on first entry."
   description: "Permanent description."
   states:                  # optional named states that swap description
     flooded: {description: "Black water to the knee."}
   objects: [...]
-  groups: [{group: bone_rats}]
+  encounters: [{encounter: bone_rats}]    # planned encounters placed here
   triggers: [...]          # local triggers, active only while here
 ```
 
 ### 5.2 Transition (exit)
-
-Same as dcc_judge, plus a `direction` and `words` for the parser.
 
 ```yaml
 - id: crypt_stair
@@ -97,7 +117,7 @@ Same as dcc_judge, plus a `direction` and `words` for the parser.
   one_way: false
   barrier: crypt_door      # an object; its state gates passage
   hidden: {find: hall_wall, dc: 12, passive: {races: [Elf], dc: 15}}
-  requires: {capacity: climbing}   # optional condition (section 6.2)
+  requires: {capacity: climbing}   # optional condition (section 6.3)
   ends:
     hall:  {direction: down, words: [stair, steps], description: "Steps go down."}
     crypt: {direction: up,   words: [stair, steps], description: "Steps go up."}
@@ -119,32 +139,129 @@ Same as dcc_judge, plus a `direction` and `words` for the parser.
   state: {}                        # initial state values
   description: "A rusty iron key."
   interactions:                    # authored verbs beyond the built-ins
-    - verbs: [turn, twist]
+    - verbs: [turn, twist, "turn over"]
       with: crypt_door             # optional second noun ("turn key in door")
-      if: {state: {crypt_door.locked: true}}
-      minutes: 0
+      if: {check: {ability: Agility, dc: 10, who: best}}
+      minutes: 1
       text: "The lock grinds open."
       do:
         - {set_state: {crypt_door.locked: false}}
+      else:                        # optional; runs when `if` is false
+        text: "The key snaps in the lock."
+        do: [{remove: rusty_key}]
 ```
 
-Built-in verbs (take, drop, open, close, unlock, light, search, break,
-force, attack, give, equip...) work on any object whose rules allow them.
+**Verbs.** `verbs` may hold phrasal verbs written with a space (`"put out"`).
+The parser matches the longest verb first; the particle may come before or
+after the noun (`put out fire`, `put fire out`). Built-in phrasal synonyms
+(`pick up` = take, `put down` = drop, `look at` = examine...) need not be
+listed.
+
+**`if` and `else`.** When `if` is true, `text` and `do` run. When it is false:
+
+- with `else`, the `else` text and effects run;
+- without `else`, a failed `check` prints a generic "You fail.";
+- without `else`, any other false condition makes the interaction invisible,
+  and the built-in verb applies.
+
+An attempt costs `minutes` whether it succeeds or fails.
+
+Built-in verbs (take, drop, open, close, unlock, light, search, break, force,
+attack, give, equip...) work on any object whose rules allow them.
 `interactions` only add or override.
 
-### 5.4 Creatures, groups, NPCs
+### 5.4 Creatures, encounters, random tables
 
-`creatures` and `groups` are dcc_judge's (hp, ac, attack, damage, morale,
-morale_fail, kinds, loot; groups with members, chief, attitude). Additions:
+```yaml
+creatures:
+  bugbear:
+    name: bugbear
+    hd: 3d8              # hp rolled per creature from this...
+    hp: 15               # ...unless a fixed hp is given
+    init: 1
+    ac: 14
+    attacks:
+      - {name: spiked club, bonus: 3, damage: 1d8+2}
+    action_dice: [1d20]
+    speed: 30
+    saves: {fort: 2, ref: 1, will: 0}
+    morale: 9
+    morale_fail: flee    # flee | surrender | fight
+    alignment: chaotic
+    sees_in_dark: true
+    specials: [surprise_1_in_3]
+    kinds: [goblinoid]
+    loot: [...]          # objects dropped on death
+```
+
+All keys but `name`, `ac` and one of `hd`/`hp` are optional. The dcc_judge
+shorthand `attack: 3` + `damage: 1d8+2` stays valid for a single attack.
+`specials` are named engine rules, like object `rules` (examples: `undead`,
+`half_damage: piercing`, `surprise_1_in_3`); unknown names are load errors.
+
+```yaml
+encounters:
+  crypt_guard:
+    name: the crypt guard
+    attitude: hostile          # hostile | uncertain | unaware | friendly | neutral
+    members:
+      - {creature: bugbear, chief: true, name: Grusk}
+      - {creature: goblin, count: 3}
+    description: "A bugbear and three goblins around a brazier."
+
+random_tables:
+  default:
+    level: 1
+    table:
+      - {id: rats, weight: 3, limit: 2, encounter: rats, text: "..."}
+      - {id: drip, weight: 1, text: "Water drips somewhere."}   # flavour only
+```
+
+An encounter id is used both for planned placement (`scene.encounters`) and
+in random table entries (`encounter:`). Its state (hp of each member, who fled,
+who surrendered) persists for the whole game.
+
+### 5.5 Characters (hirelings and followers)
+
+Recruitable people are characters, not creatures.
+
+```yaml
+characters:
+  brannoc:
+    role: hireling
+    level: 1
+    class: warrior
+    occupation: soldier
+    race: Human
+    abilities: {str: 13, agi: 10, sta: 14, per: 9, int: 8, luck: 11}
+    hp: 9
+    equipment: [spear, leather_armour, shield]
+    wage: {silver: 2, per: day}
+  wenna:
+    role: follower
+    occupation: shepherd
+    capacities: [tracker]
+```
+
+A hireling is a full DCC character; any value left out is generated from
+occupation, race and level, as for a random PC. A follower needs only an
+occupation and its capacities; level 0 and 1d4 hp come from the rules.
+
+### 5.6 NPCs
 
 ```yaml
 npcs:
-  - id: old_maud
-    group: maud_group            # body and stats come from the group member
-    topics:                      # "ask maud about the key"
-      key:  {text: "\"The priest has the other one.\"", do: [{set_flag: knows_priest}]}
-      _default: {text: "She shrugs."}
-    recruit: {as: follower, if: {flag: maud_freed}}   # or as: hireling
+  - id: brannoc
+    character: brannoc           # a recruitable character...
+    scene: the_hearth            # where the NPC stands until recruited
+    topics:                      # "ask brannoc about wages"
+      wages: {text: "\"Two silver a day.\"", do: [{set_flag: knows_wage}]}
+      _default: {text: "He shrugs."}
+    recruit: {as: hireling, if: {flag: raid_over}}
+  - id: reeve_odda
+    encounter: odda              # ...or a member of an encounter, for talkers who never join
+    scene: the_hearth
+    topics: {...}
 ```
 
 ## 6. Triggers and effects
@@ -152,38 +269,60 @@ npcs:
 ### 6.1 Shape
 
 ```yaml
-- id: door_slams
-  on: enter                      # event
-  scene: crypt                   # optional filter
-  if: {not: {flag: crypt_sealed}}
-  once: true
-  do:
-    - message: "The door slams shut behind you."
-    - set_flag: crypt_sealed
-    - set_state: {crypt_door.locked: true}
+- id: blade
+  on: leave                      # event
+  scene: blade_hall              # filters (6.2)
+  via: blade_statue
+  triggered_by: {not_traits: [light]}
+  if: {state: {plate.jammed: false}}   # conditions (6.3)
+  rearm: {rounds: 0}             # or once: true (6.5)
+  do:                            # effects (6.4)
+    - message: "A blade sweeps out of the ceiling!"
+    - damage: {who: {first: 2, not_traits: [small]}, dice: 1d8, check: {ability: Agility, dc: 12}}
+  else: {...}                    # optional, as for interactions
 ```
 
-### 6.2 Events (`on`)
+### 6.2 Events (`on`) and filters
 
-`enter`, `leave`, `turn` (each exploration turn), `round` (each combat round),
-`take`, `drop`, `use` (an interaction id), `talk` (topic), `flag` (a flag
-changes), `counter` (a threshold is crossed), `time` (`at:` a game time or
-`after:` minutes since an event), `combat_start`, `combat_end`
-(`outcome: victory | fled | surrendered | party_down`), `hp_zero`.
+| Event | Filters |
+|---|---|
+| `enter`, `leave` | `scene`, `via: <transition id>` |
+| `turn` (each exploration turn), `round` (each combat round) | `scene` |
+| `take`, `drop` | `scene`, `object` |
+| `use` (an interaction id), `talk` (topic) | `scene` |
+| `flag`, `counter` (a threshold is crossed) | name |
+| `time` | `at: "06:00"`, `after: minutes`, or `every: minutes` (from game start) with optional `until: <condition>` |
+| `combat_start` | `scene`, `encounter` |
+| `combat_end` | `scene`, `encounter`, `outcome` (one value or a list) |
+| `hp_zero` | `who` |
+
+Every filter accepts one value or a list (`encounter: [raiders, patrol]`).
+
+`triggered_by: <who selector>` (6.6) restricts which group members can set off
+an `enter`/`leave` trigger; if nobody matches, the trigger does not fire.
+
+**Combat outcomes:** `victory` (every member killed), `encounter_fled`,
+`encounter_surrendered`, `pacified` (ended by talk, bribe or reaction),
+`group_fled`, `group_surrendered`, `party_down` (every PC down; hirelings play
+on), `group_down` (every active member down; followers flee, the game ends).
 
 ### 6.3 Conditions (`if`)
 
 A map; several keys mean AND. `all`, `any` and `not` combine.
 
 `flag`, `counter: {name: {gte: 3}}`, `state: {obj.key: value}`,
-`has_item` (anyone in the party), `in_scene`, `visited`, `light` (lit/dark),
-`mode` (exploration/combat), `capacity` (someone in the party, followers
-included, has it), `party_size: {gte: n}`, `chance: 0.25`,
-`check: {ability: Strength, dc: 12, who: best | leader | each}`.
+`has_item` (anyone in the group), `in_scene`, `in_area`, `visited`,
+`light` (lit/dark), `mode` (exploration/combat),
+`capacity` (someone in the group, followers included, has it),
+`party_size: {gte: n}`, `encounter_defeated: <id>`,
+`chance: 0.25`, `check: {ability: Strength, dc: 12, who: best | leader | each}`.
+
+`encounter_defeated` is true when every member is dead, fled, surrendered or
+pacified (attitude made friendly or neutral by talk, a bribe, a reaction roll
+or `set_attitude`). Sneaking past does not defeat an encounter. If fled
+members come back (`move_encounter`), the encounter is no longer defeated.
 
 ### 6.4 Effects (`do`)
-
-dcc_judge's world ops, renamed to one-key form, plus a few new ones:
 
 | Effect | Meaning |
 |---|---|
@@ -192,61 +331,110 @@ dcc_judge's world ops, renamed to one-key form, plus a few new ones:
 | `set_state`, `set_description`, `set_scene_state` | Change an object or scene |
 | `reveal`, `hide` | Hidden object or exit |
 | `spawn`, `remove`, `move_item`, `give_item` | Item locations |
-| `damage: {who, dice, check}`, `heal`, `condition` | Party harm and help |
+| `damage: {who, dice, check}`, `heal`, `condition` | Harm and help; `who` per 6.6 |
 | `douse`, `soak`, `loud` | Light and noise (as dcc_judge) |
 | `move_party: scene` | Teleport, chute, fall |
 | `advance: minutes` | Spend time |
-| `start_combat` | Switch to combat (section 8) |
-| `set_attitude: {group, attitude}` | Reaction change |
+| `start_combat: {encounters: [...], surprise}` | Switch to combat (section 8); only encounters in the current scene |
+| `move_encounter: {encounter, to: <scene> \| here}` | Move an encounter's remaining members (see below) |
+| `set_attitude: {encounter, attitude}` | Reaction change |
 | `recruit: npc`, `dismiss: npc` | Hireling or follower joins or leaves |
-| `schedule: {after: minutes, do: [...]}` | Timed event; runs while the party is away |
+| `schedule: {after \| every: minutes, until, do: [...]}` | Timed event; runs while the group is away |
+| `rearm: <trigger id>` | Arm a trap trigger again (also clears `disabled`) |
+| `disable: <trigger id>` | Disarm a trap until `rearm` |
 | `end: ending_id` | Game over or victory |
+
+`move_encounter` moves the encounter as it is, never a fresh copy: wounded
+members keep their hp, the dead stay dead, surrendered and pacified members
+stay behind, and members who fled rally and come back with it.
 
 Unknown keys are load errors, as in dcc_judge.
 
-## 7. Party
+### 6.5 Firing limits and traps
+
+A trigger fires every time by default. `once: true` makes it fire once.
+A trap is an ordinary trigger (usually `enter`/`leave` with `via`) plus a
+hidden object to find, with `rearm:` instead of `once`. After it fires it is
+unarmed until it re-arms:
+
+| `rearm` | Re-arms |
+|---|---|
+| `{rounds: n}` | automatically after n combat rounds; `{rounds: 0}` is instant |
+| `{minutes: n}` | automatically after n minutes |
+| `manual` | when the group leaves the trap's `area`, or earlier by chance: 10% after the first turn spent in the area, 20% after the second, and so on; the chance resets once re-armed |
+| `{manual: {per_turn: 0.05}}` | same, with another step |
+
+Jamming or disarming a trap (an interaction with `disable: <trigger id>`)
+stops it re-arming until a `rearm` effect, for example a monster resetting it.
+
+### 6.6 Who: selecting group members
+
+`who` is used by `damage`, `heal`, `condition`, `check` and `triggered_by`.
+
+| Value | Selects |
+|---|---|
+| `each` | every active member (PCs and hirelings) |
+| `all` | the whole group, followers included |
+| `leader` | the character at the head of the marching order |
+| `best` | (checks only) the active member with the best modifier |
+| `random` | one active member |
+| `{first: n}` | the first n of the marching order |
+| filter map | `{traits: [...], not_traits: [...], races: [...]}`, combinable with `first` |
+
+Characters have **traits** that come from race: halflings are `small` and
+`light`; dwarves are `small`. What a trait means is up to each trigger: the
+Delian blade is not set off by `light` characters and passes over `small`
+ones. The player sets the marching order (`order brannoc first`).
+
+## 7. The group
 
 ```yaml
 party:
   pcs: {count: 4, level: 0, generate: random}     # or a list of pre-mades
   hirelings: {max: 2}
-  followers: {max: null}                         # unlimited
-  capacities:                                    # scenario adds to the base list
+  followers: {max: null}                          # unlimited
+  capacities:                                     # scenario adds to the base list
     rope_bearer: "Carries rope; enables climbing transitions."
 ```
 
-| Role | Slots | Controlled | Rules |
-|---|---|---|---|
-| PC | 4 | Fully, by order | Full DCC character |
-| Hireling | 2 | By order; may refuse | Full character sheet, plus `loyalty` (2d6 score, checked like morale on danger) **[A]** |
-| Follower | unlimited | Not individually | Level 0, 1d4 hp, no attacks by default; each has one or more `capacities` |
+| Role | Slots | Active | Controlled | Morale |
+|---|---|---|---|---|
+| PC | 4 | yes | Fully, by order | never |
+| Hireling | 2 | yes | By order; may refuse | never checks morale |
+| Follower | unlimited | no | Not individually | checks morale on danger and may bolt mid-fight |
 
-Capacities are the point of followers. A follower with `torchbearer` holds
-the light so no PC needs a free hand; `porter` adds carry slots; `climbing`
-satisfies `requires: {capacity: climbing}`. In combat, followers stay in the
-rear and are random targets only when the front rank breaks **[A]**.
+- Play goes on while at least one active member stands. All PCs down is
+  `party_down`, and the hirelings carry on.
+- When every active member is down, the followers flee and the game ends
+  (`group_down`).
+- Followers are level 0 with 1d4 hp, have no attacks by default and carry
+  one or more `capacities`. A follower with `torchbearer` holds the light so
+  no PC needs a free hand; `porter` adds carry slots; `tracker` keeps the
+  trail; `climbing` satisfies `requires: {capacity: climbing}`.
+- In combat, followers stay in the rear and are hit only by `who: all` or a
+  selector that names them. **[A]**
 
 ## 8. Modes and combat switching
 
 The engine is always in `exploration` or `combat`.
 
 - **Exploration:** each action costs time; 10 minutes is one turn. Random
-  encounters, torches and timed events advance per turn.
+  encounters, torches, timed events and trap re-arming advance per turn.
 - **Combat:** round based (DCC: initiative, attacks, morale). The fight costs
-  10 minutes in total when it ends, as in dcc_judge.
+  10 minutes in total when it ends, as in dcc_judge. **[A]**
 
 Combat starts when:
 
-1. an effect says `start_combat: {groups: [g1], surprise: party | enemies | none}`;
-2. a group's reaction comes out `hostile`, or a party member attacks;
-3. a random encounter entry has `group:` and its reaction is hostile.
+1. an effect says `start_combat: {encounters: [e1], surprise: party | enemies | none}`;
+2. an encounter's reaction comes out `hostile`, or a group member attacks;
+3. a random table entry has `encounter:` and its reaction is hostile.
 
-Combat ends on victory, flight, enemy surrender or party down. Each fires
-`combat_end` with the outcome, so scenarios react without special syntax:
+Combat ends with one of the outcomes in 6.2 and fires `combat_end`:
 
 ```yaml
 - on: combat_end
-  if: {group_defeated: crypt_guard}
+  encounter: crypt_guard
+  outcome: [victory, encounter_surrendered, pacified]
   do: [{reveal: crypt_lever}]
 ```
 
@@ -260,8 +448,8 @@ start: {scene: chapel, light: lit}
 party: {pcs: {count: 4, level: 0}, hirelings: {max: 2}}
 
 creatures:
-  bone_rat: {name: bone rat, hp: 2, ac: 9, attack: 0, damage: 1d3, morale: 5, kinds: [vermin]}
-groups:
+  bone_rat: {name: bone rat, hd: 1d3, ac: 9, attack: 0, damage: 1d3, morale: 5, kinds: [vermin]}
+encounters:
   rats: {name: bone rats, attitude: hostile, members: [{creature: bone_rat, count: 4}]}
 
 scenes:
@@ -278,19 +466,21 @@ scenes:
         state: {open: false}
         description: An iron trapdoor behind the altar.
         interactions:
-          - verbs: [open, lift]
+          - verbs: [open, lift, "pull up"]
             if: {check: {ability: Strength, dc: 10, who: best}}
             text: You heave it open. Cold air rises.
             do: [{set_state: {trapdoor.open: true}}, {loud: true}]
+            else: {text: It doesn't budge. Something below scratches at the iron.}
   - id: crypt
     name: Flooded Crypt
+    area: crypt
     lit: false
     description: Black water to the knee. Something gnaws in the dark.
-    groups: [{group: rats}]
+    encounters: [{encounter: rats}]
     triggers:
       - on: enter
         once: true
-        do: [{start_combat: {groups: [rats], surprise: none}}]
+        do: [{start_combat: {encounters: [rats], surprise: none}}]
 
 transitions:
   - id: chapel_crypt
@@ -304,11 +494,13 @@ transitions:
 endings:
   - id: rats_cleared
     on: combat_end
-    if: {group_defeated: rats}
+    encounter: rats
+    outcome: [victory, encounter_fled]
+    ending: true
     do: [{message: The crypt is quiet. The bell is yours.}, {end: rats_cleared}]
 ```
 
-Player input that this supports: `look`, `x trapdoor`, `open hatch`, `d`,
+Player input that this supports: `look`, `x trapdoor`, `pull up hatch`, `d`,
 `all attack rats`, `flee up`.
 
 ## 10. What to reuse from dcc_judge
@@ -316,23 +508,20 @@ Player input that this supports: `look`, `x trapdoor`, `open hatch`, `d`,
 | From dcc_judge | Use in znh |
 |---|---|
 | `data/tables/*.yaml` (weapons, armour, gear, occupations, augurs, crit, fumble, reaction, materials, character) | Copy as-is; load with serde |
-| Adventure YAML shape (scenes, transitions, objects, groups, creatures, traps, encounters) | Base of this format |
-| Dice: `NdS±M` parser, DCC dice chain, step-die, seedable RNG (`engine/dice.py`, `services/dice_service.py`) | Port to Rust (about 60 lines); seeded RNG for tests |
-| Save = immutable scenario + ordered changes (`engine/state.py`, `world.py`) | Same model; serde to JSON |
-| Rules: ability modifiers (Table 1-1), occupation d20/d10 checks, 2d6 reaction and morale, encounter level, light and vision table, 0 HP body recovery, crits and fumbles (`engine/rules.py`, `combat.py`) | Port the logic; design.md sections 6, 9 to 11 are the spec |
-| Character generation (`engine/character.py`) | Port for PCs, hirelings and followers |
-| Parser verb patterns (`engine/parser.py`) | Reuse the verb list and synonyms; rewrite as a tokenizer plus grammar, not regexes |
+| Adventure YAML shape (scenes, transitions, objects, groups, creatures, traps, encounters) | Base of this format; `groups` renamed `encounters`, encounter tables renamed `random_tables`, traps expressed as triggers |
+| Dice: `NdS±M` parser, DCC dice chain, step-die, seedable RNG | Port to Rust; seeded RNG for tests |
+| Save = immutable scenario + ordered changes | Same model; serde to JSON |
+| Rules: ability modifiers, occupation checks, 2d6 reaction and morale, encounter level, light and vision, 0 HP recovery, crits and fumbles | Port the logic |
+| Character generation | Port for PCs, hirelings and followers |
+| Parser verb patterns | Reuse the verb list and synonyms; rewrite as a tokenizer plus grammar with phrasal verbs |
 | Effect op vocabulary and loader strictness | Basis of section 6.4 |
-
-Not reused: the MCP server, the LLM Judge, the proposal/`act` protocol and
-the Judge's invented furnishings.
 
 ## 11. Open questions
 
 1. Keep the three-way `{light, infravision, touch}` text, or start with
    plain strings and add darkness later?
-2. Hirelings: loyalty as a 2d6 morale-style score, or something from your
-   modified DCC rules?
-3. Should followers ever fight or die in combat, or only in traps and events?
-4. Fight cost: keep dcc_judge's flat 10 minutes per combat?
-5. Where should the spec and the code live: a new `formix/znh` repo?
+2. Should followers ever be attacked in combat other than by `who: all`?
+3. Fight cost: keep dcc_judge's flat 10 minutes per combat?
+
+Settled in v0.1: hirelings have no loyalty score and never check morale;
+followers check morale; code and spec live in `formix/znh`.

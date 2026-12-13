@@ -17,7 +17,7 @@ flowchart TD
 
     subgraph ACT2[Act 2: The night trail]
         WOOD["Birch Wood<br/>random encounters<br/>tracker or INT 10, else +60 min"]
-        KNOLL["Gallows Knoll<br/>goblin patrol at the fire"]
+        KNOLL["Gallows Knoll<br/>goblin patrol at the fire<br/>(returns every 4 h if it fled)"]
         WOOD <-->|north, 30 min| KNOLL
     end
 
@@ -34,7 +34,7 @@ flowchart TD
     GREEN -->|"north, 60 min<br/>after the raid"| WOOD
     KNOLL -->|"down the stair<br/>patrol beaten or snuck past"| HALL
 
-    KNOLL -.->|"patrol not beaten"| AMBUSH[/"Patrol joins the boss fight<br/>from behind"/]
+    KNOLL -.->|"patrol not defeated"| AMBUSH[/"move_encounter: patrol joins<br/>the boss fight from behind"/]
     AMBUSH -.-> WATCH
 
     WATCH -.->|"oath sworn"| PEACE[/"Dead salute, no fight"/]
@@ -45,5 +45,5 @@ flowchart TD
     GREEN ==>|"Pip freed + sword"| E1([Ending: Pip home, with the sword])
     GREEN ==>|"Pip freed"| E2([Ending: Pip home])
     T6{{"06:00 and Pip not freed"}} ==> E3([Ending: Too late])
-    PD{{"party down in any fight"}} ==> E4([Ending: Party lost])
+    PD{{"every PC and hireling down in any fight"}} ==> E4([Ending: Group lost])
 ```

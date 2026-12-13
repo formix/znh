@@ -1,35 +1,37 @@
-# Creatures, groups and encounter tables for The Delian Tomb.
-#
-# Stats follow dcc_judge's creature keys (hp, ac, attack, damage, morale,
-# morale_fail, kinds, loot, sees_in_dark). DCC values the spec has no key for
-# yet (hit dice, initiative, saves, speed, special abilities) are kept in a
-# trailing comment on each creature; see NOTES.md.
+# Creatures, encounters and random tables for The Delian Tomb.
+# Stats are DCC-style (spec section 5.4). hp is rolled per creature from hd
+# unless a fixed hp is given.
 
 creatures:
-  # DCC goblin: Init -1; Atk weapon -1 melee (1d6); AC 10; HD 1d6-1 (hp 3);
-  # MV 20'; Act 1d20; SP infravision 60'; SV Fort -2, Ref +1, Will -2; AL C.
   goblin:
     name: goblin
-    hp: 3
+    hd: 1d6-1
+    init: -1
     ac: 10
-    attack: -1
-    damage: 1d6
+    attacks: [{name: spear, bonus: -1, damage: 1d6}]
+    action_dice: [1d20]
+    speed: 20
+    saves: {fort: -2, ref: 1, will: -2}
     morale: 6
     morale_fail: flee
-    kinds: [goblin]
+    alignment: chaotic
     sees_in_dark: true
+    kinds: [goblin]
 
-  # Goblin raid leader: HD 1d8 (hp 5), Atk short sword +0 (1d6), AC 12.
   goblin_boss:
     name: goblin raid-leader
-    hp: 5
+    hd: 1d8
+    init: 0
     ac: 12
-    attack: 0
-    damage: 1d6
+    attacks: [{name: short sword, bonus: 0, damage: 1d6}]
+    action_dice: [1d20]
+    speed: 20
+    saves: {fort: -1, ref: 1, will: -1}
     morale: 8
     morale_fail: flee
-    kinds: [goblin]
+    alignment: chaotic
     sees_in_dark: true
+    kinds: [goblin]
     loot:
       - id: brass_whistle
         name: brass whistle
@@ -38,19 +40,22 @@ creatures:
         portable: true
         description: A brass whistle on a thong. The patrol answers to it.
 
-  # DCC bugbear: Init +1; Atk spiked club +3 melee (1d8+2); AC 14;
-  # HD 3d8 (hp 15); MV 30'; Act 1d20; SP infravision 60', surprises on 1-3
-  # of d6; SV Fort +2, Ref +1, Will +0; AL C.
   bugbear:
-    name: Grusk the bugbear
-    hp: 15
+    name: bugbear
+    hd: 3d8
+    hp: 15                # fixed: the boss should not roll a 3
+    init: 1
     ac: 14
-    attack: 3
-    damage: 1d8+2
+    attacks: [{name: spiked club, bonus: 3, damage: 1d8+2}]
+    action_dice: [1d20]
+    speed: 30
+    saves: {fort: 2, ref: 1, will: 0}
     morale: 9
     morale_fail: flee
-    kinds: [goblin, bugbear]
+    alignment: chaotic
     sees_in_dark: true
+    specials: [surprise_1_in_3]
+    kinds: [goblin, bugbear]
     loot:
       - id: cage_key
         name: rusty padlock key
@@ -67,35 +72,36 @@ creatures:
         portable: true
         description: A purse of rat fur holding 22 silver and a garnet worth 10 more.
 
-  # Delian dead (DCC skeleton, armoured): Init +0; Atk longsword +1 melee
-  # (1d8); AC 13 (rotted mail); HD 1d8 (hp 5); MV 30'; Act 1d20;
-  # SP un-dead, immune to sleep, charm, paralysis, and half damage from
-  # piercing weapons; SV Fort +0, Ref +0, Will immune; AL L.
   delian_dead:
     name: Delian dead
-    hp: 5
+    hd: 1d8
+    init: 0
     ac: 13
-    attack: 1
-    damage: 1d8
-    morale: null
-    kinds: [undead, skeleton]
+    attacks: [{name: longsword, bonus: 1, damage: 1d8}]
+    action_dice: [1d20]
+    speed: 30
+    saves: {fort: 0, ref: 0, will: 0}
+    morale: null          # never checks morale
+    alignment: lawful
     sees_in_dark: true
+    specials: [undead, "half_damage: piercing"]
+    kinds: [undead, skeleton]
 
-  # DCC wolf: Init +3; Atk bite +2 melee (1d4); AC 12; HD 1d6 (hp 4);
-  # MV 40'; Act 1d20; SV Fort +2, Ref +2, Will +0; AL N.
   wolf:
     name: wolf
-    hp: 4
+    hd: 1d6
+    init: 3
     ac: 12
-    attack: 2
-    damage: 1d4
+    attacks: [{name: bite, bonus: 2, damage: 1d4}]
+    action_dice: [1d20]
+    speed: 40
+    saves: {fort: 2, ref: 2, will: 0}
     morale: 7
     morale_fail: flee
-    kinds: [animal]
+    alignment: neutral
     sees_in_dark: true
+    kinds: [animal]
 
-  # Villagers. Brannoc is a hireling and should have a full character sheet
-  # (see NOTES.md, gap 6); these are placeholders.
   reeve:
     name: Reeve Odda
     hp: 4
@@ -104,34 +110,8 @@ creatures:
     damage: 1d3
     morale: 6
     kinds: [human]
-  militiaman:
-    name: Brannoc
-    hp: 8
-    ac: 12
-    attack: 1
-    damage: 1d8
-    morale: 8
-    morale_fail: flee
-    kinds: [human]
-  villager:
-    name: villager
-    hp: 2
-    ac: 10
-    attack: 0
-    damage: 1d3
-    morale: 5
-    morale_fail: flee
-    kinds: [human]
-  child:
-    name: child
-    hp: 1
-    ac: 10
-    attack: 0
-    damage: "0"
-    morale: 2
-    kinds: [human]
 
-groups:
+encounters:
   raiders:
     name: goblin raiders
     attitude: hostile
@@ -172,53 +152,36 @@ groups:
       - {creature: delian_dead, count: 4}
     description: Four skeletons in rotted mail, each with a sword and a sun on its shield.
 
-  odda_group:
+  odda:
     name: Reeve Odda
     attitude: friendly
     members: [{creature: reeve, name: Odda}]
-  brannoc_group:
-    name: Brannoc
-    attitude: friendly
-    members: [{creature: militiaman, name: Brannoc}]
-  wenna_group:
-    name: Wenna
-    attitude: friendly
-    members: [{creature: villager, name: Wenna, capacities: [tracker]}]
-  tam_group:
-    name: Tam
-    attitude: friendly
-    members: [{creature: villager, name: Tam, capacities: [torchbearer]}]
-  hobb_group:
-    name: Hobb
-    attitude: friendly
-    members: [{creature: villager, name: Hobb, capacities: [porter, rope_bearer]}]
+
   wood_wolves:
     name: wolves
     attitude: hostile
     members: [{creature: wolf, count: 2}]
+
   straggler:
     name: goblin straggler
     attitude: uncertain
     members: [{creature: goblin, name: Gub}]
-  pip_group:
-    name: Pip
-    attitude: friendly
-    members: [{creature: child, name: Pip Ashdown}]
 
-encounters:
-  level: 1
-  table:
+random_tables:
+  default:
+    level: 1
+    table:
       - id: wolves
         weight: 2
         limit: 1
-        group: wood_wolves
+        encounter: wood_wolves
         text: >-
           Eyes in the dark between the birches, low to the ground. Two wolves,
           drawn by the smell of the goblins, decide you will do instead.
       - id: straggler
         weight: 2
         limit: 1
-        group: straggler
+        encounter: straggler
         text: >-
           A goblin limps along the trail ahead, clutching a stolen chicken.
           It sees you and freezes.

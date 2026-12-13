@@ -12,8 +12,8 @@ hidden burial vault whose dead rise if disturbed, and a magic sword.
 
 Changed or added for znh: all text is new; villagers, place names and the
 bugbear are renamed; a kidnapped child (Pip) gives the party a goal and a
-deadline (dawn, 06:00); villagers can join as a hireling and followers with
-capacities (tracker, torchbearer, porter); the offering brazier and the oath
+deadline (dawn, 06:00); villagers can join as a hireling (Brannoc) and followers
+with capacities (tracker, torchbearer, porter); the offering brazier and the oath
 decide whether the dead rise when the sword is taken.
 
 ## How to play it through (expected path)
@@ -25,8 +25,10 @@ decide whether the dead rise when the sword is taken.
 3. On the knoll, fight the patrol or `sneak` behind the stones. If you sneak
    past, the patrol joins the boss fight from behind.
 4. Hall of Offerings: fight the warband, `read oath`, optionally `offer coin`.
-5. Passage: `search floor` finds the plate, `jam plate` or `step over plate`;
-   otherwise the blade hits everyone on the way through (Agility 12, 1d8).
+5. Passage: `search floor` finds the plate, `jam plate` disables it;
+   otherwise the blade hits the first two in marching order on the way to
+   the statue (Agility 12, 1d8). Halflings don't set it off; it passes over
+   dwarves and halflings. Goblins reset it (manual re-arm).
 6. Watcher chamber: fight Grusk, free Pip (`unlock cage` with Grusk's key or
    `break cage`). `recite oath` opens the slab; `pick lock` also works (Ag 15).
 7. Vault: `take sword`. With the oath sworn, the dead salute; otherwise four
@@ -47,39 +49,27 @@ Totals for four level-0 PCs plus helpers: 5 raiders, 3 patrol, 5 warband,
 1 bugbear, 4 optional skeletons. This is deadly for a funnel, as DCC intends;
 Brannoc and the oath path are the safety valves.
 
-## Gaps in the spec found while writing this
+## Spec gaps found while writing this
 
-None of these changed the spec. Each is a place where the scenario either
-uses a key the spec doesn't define yet, or works around the missing feature.
+Writing the first version turned up 11 gaps in spec v0. All were settled
+with Jean-Philippe on 2026-12-13 and folded into spec v0.1, and this scenario
+now uses the v0.1 keys:
 
-1. **`group_defeated` condition** is used in spec section 8 and here, but is
-   not in the condition list of section 6.3.
-2. **`combat_end` outcome filter.** Section 6.2 names the outcomes but not the
-   key. This scenario uses `outcome: party_down` next to `on:`, like `scene:`.
-3. **Check failure branch.** An interaction with `if: {check: ...}` has no
-   way to say what happens on a failed check (sneaking past the patrol should
-   start a fight on failure). Suggest `else: {text, do}` on interactions.
-4. **Exit-specific `leave`.** The blade trap should fire only when crossing
-   the passage, not when stepping back. Suggest a `via: <transition id>`
-   filter on `leave` and `enter`.
-5. **`start_combat` with groups from another scene.** The patrol ambush pulls
-   the knoll's group into the statue chamber. The spec should say whether
-   `start_combat` moves named groups to the current scene (assumed yes) or
-   whether a `move_group` effect is needed.
-6. **Hireling and follower sheets.** NPCs take their body from a group
-   member, so Brannoc has creature stats, not the full character sheet the
-   party table asks for; followers' `capacities` are put on group members,
-   a key the spec doesn't define.
-7. **Creature stat keys.** dcc_judge creatures have no hit dice, initiative,
-   saves, speed or special abilities. They are kept as comments in
-   `creatures.yaml`. Suggest optional `hd`, `init`, `saves`, `speed`,
-   `specials` keys.
-8. **Weight-based traps.** The original trap ignores small creatures. No
-   condition can test that, so the trap hits everyone.
-9. **Recurring patrol.** The original patrol leaves every four hours. A
-   repeating `schedule` (`every:`) would express it; it is left out here.
-10. **Multi-word verbs** like `put out` or `step over` are not described;
-    interactions use single verbs only.
-11. **Map.** There is no place in the format for a map. It lives in `map.md`
-    as a reference for authors and tests; a later `map` key could let the
-    engine print it.
+| Gap | Settled as (spec section) |
+|---|---|
+| Monster bands were "groups" | "group" is the players' side only; monster bands are `encounters`, planned or random; tables are `random_tables`, scenes pick one with `random:` (0, 5.4) |
+| No `group_defeated` condition | `encounter_defeated`: every member dead, fled, surrendered or pacified; sneaking past doesn't count (6.3) |
+| No `combat_end` outcome key | `outcome:` filter with nine outcomes, including `party_down` (PCs down, hirelings play on) and `group_down` (game over) (6.2, 7) |
+| No branch for a failed check | `else: {text, do}` on interactions and triggers (5.3) |
+| `leave` fired on every exit | `via: <transition>` filter; traps are triggers with `rearm:` (rounds, minutes or manual) and `disable` (6.2, 6.5) |
+| Encounters couldn't change scene | `move_encounter` moves the survivors; members who fled rally and return (6.4) |
+| Hireling and follower sheets | `characters:` section; NPCs point to a character and a scene (5.5, 5.6) |
+| Creature keys too thin | `hd`, `init`, `attacks`, `action_dice`, `speed`, `saves`, `alignment`, `specials` (5.4) |
+| Small and light creatures and traps | `who:` selectors with marching order and race traits (`small`, `light`); `triggered_by` (6.6) |
+| Recurring patrol | `on: time, every:, until:` (6.2) |
+| Multi-word verbs | Phrasal verbs in `verbs:` (5.3) |
+| Map | No engine map. `map.md` is an author's reference to translate and validate the scene flow (2) |
+
+Party rules settled at the same time: hirelings never check morale (no loyalty
+score); followers check morale; when every PC and hireling is down, the
+followers flee.

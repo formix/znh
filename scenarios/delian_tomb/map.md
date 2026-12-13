@@ -1,7 +1,8 @@
 # Maps
 
-Reference maps for the scenario author and the tests. The engine does not read
-this file. Scale for the tomb: one character is about 2 feet.
+Reference maps for authors. They were used to translate the adventure into
+the scene flow (`flow.md`) and to validate it: every room is a scene and every
+doorway is a transition. The engine does not read this file. Scale for the tomb: one character is about 2 feet.
 
 ## Region
 

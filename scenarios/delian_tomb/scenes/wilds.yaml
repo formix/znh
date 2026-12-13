@@ -4,7 +4,7 @@ scenes:
   - id: birch_wood
     name: Birch Wood
     lit: false
-    encounters: default
+    random: default
     first_visit: >-
       Pale trunks close in around you. Somewhere ahead, far too close, a
       goblin laughs and is hushed.
@@ -45,7 +45,7 @@ scenes:
   - id: gallows_knoll
     name: Gallows Knoll
     lit: false
-    encounters: none
+    random: none
     front_rank: 3
     first_visit: >-
       The trees give way to a bare, round hill. Near its crown, a stone door
@@ -54,7 +54,7 @@ scenes:
       Wind-flattened grass and a ring of fallen standing stones. Carved
       lintels frame a dark doorway in the side of the hill; a stair goes down
       into it. The birch wood lies south.
-    groups: [{group: patrol}]
+    encounters: [{encounter: patrol}]
     objects:
       - id: knoll_fire
         name: campfire
@@ -77,17 +77,20 @@ scenes:
         rules: {unbreakable: true}
         description: Toppled stones, waist high. Good cover for anyone creeping uphill.
         interactions:
-          - verbs: [sneak, creep, hide]
-            if: {not: {group_defeated: patrol}}
+          - verbs: [sneak, creep, hide, "creep past", "sneak past"]
+            if: {any: [{encounter_defeated: patrol}, {check: {ability: Agility, dc: 10, who: each}}]}
             minutes: 10
             text: >-
               Stone to stone, belly to the grass. The goblins at the fire
               argue over a bone and never look up. You reach the doorway.
             do:
               - set_flag: slipped_past
-        # Gap: the spec has no failure branch for a check inside an
-        # interaction's `if`. Intended on failure: "A boot scrapes on stone"
-        # and start_combat {groups: [patrol], surprise: party}.
+            else:
+              text: >-
+                A boot scrapes on stone. Three goblin heads snap round, and
+                three spears come up.
+              do:
+                - start_combat: {encounters: [patrol], surprise: party}
     triggers:
       - id: patrol_spots_you
         on: enter
@@ -111,7 +114,7 @@ transitions:
     from: gallows_knoll
     to: antechamber
     minutes: 1
-    requires: {any: [{flag: slipped_past}, {group_defeated: patrol}]}
+    requires: {any: [{flag: slipped_past}, {encounter_defeated: patrol}]}
     ends:
       gallows_knoll: {direction: down, words: [stair, stairs, doorway, tomb], description: "Worn steps lead down into the hill."}
       antechamber:   {direction: up,   words: [stair, stairs, out], description: "The stair climbs to the night air."}

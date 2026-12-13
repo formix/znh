@@ -4,7 +4,8 @@ scenes:
   - id: antechamber
     name: Hall of Offerings
     lit: false
-    encounters: none
+    area: tomb
+    random: none
     front_rank: 3
     first_visit: >-
       The stair opens into a square hall that stinks of goblin. Bedrolls of
@@ -23,7 +24,7 @@ scenes:
       touch: >-
         Cold stone underfoot, scattered with rags. Your hands find carved
         figures on every wall, and a metal bowl on legs in the middle.
-    groups: [{group: warband}]
+    encounters: [{encounter: warband}]
     objects:
       - id: oath_carving
         name: carved oath
@@ -83,14 +84,15 @@ scenes:
       - id: warband_wakes
         on: enter
         once: true
-        if: {not: {group_defeated: warband}}
+        if: {not: {encounter_defeated: warband}}
         do:
-          - start_combat: {groups: [warband], surprise: none}
+          - start_combat: {encounters: [warband], surprise: none}
 
   - id: blade_hall
     name: Narrow Passage
     lit: false
-    encounters: none
+    area: tomb
+    random: none
     front_rank: 1
     description: >-
       A passage barely wide enough for two, running north and then turning
@@ -116,39 +118,44 @@ scenes:
         nouns: [plate, flagstone, stone, trigger]
         adjectives: [loose, sunken, pressure]
         hidden: {find: flagstones, dc: 12, passive: {races: [Dwarf], dc: 15}}
-        state: {jammed: false}
         description: >-
           One flag at the bend sits a finger's width lower than the rest.
           Something under it is waiting to be stepped on.
         interactions:
-          - verbs: [jam, wedge, block, disarm]
+          - verbs: [jam, wedge, block, disarm, "wedge shut"]
             if: {check: {ability: Agility, dc: 10, who: best}}
             minutes: 10
             text: >-
               You wedge spikes and a dagger blade under the edges until the
               flag cannot sink. Overhead, something in the slot ticks and
               falls still.
-            do: [{set_state: {pressure_plate.jammed: true}}]
-          - verbs: [step, jump, avoid]
-            text: You step carefully over the loose flag.
-            do: [{set_state: {pressure_plate.jammed: true}}]
+            do: [{disable: scything_blade}]
+            else:
+              text: >-
+                The flag dips under your hand. You snatch it back just as the
+                slot overhead gives a warning tick.
     triggers:
+      # The plate sits at the bend, on the way to the statue chamber.
+      # Halflings are too light to sink it. Dwarves sink it, but the blade
+      # sweeps at head height and passes over anyone small. The goblins
+      # reset it by hand (manual re-arm).
       - id: scything_blade
         on: leave
-        once: true
-        if: {state: {pressure_plate.jammed: false}}
+        via: blade_statue
+        triggered_by: {not_traits: [light]}
+        rearm: manual
         do:
           - message: >-
               A flagstone sinks with a click. A rusted blade the length of a
               man sweeps out of the ceiling slot in a whistling arc!
-          - damage: {who: each, dice: 1d8, check: {ability: Agility, dc: 12}}
+          - damage: {who: {first: 2, not_traits: [small]}, dice: 1d8, check: {ability: Agility, dc: 12}}
           - loud: true
-          - set_state: {pressure_plate.jammed: true}
 
   - id: statue_chamber
     name: Chamber of the Watcher
     lit: false
-    encounters: none
+    area: tomb
+    random: none
     front_rank: 3
     first_visit: >-
       A long chamber. At its far end, on a stepped dais, a stone knight twice
@@ -161,7 +168,7 @@ scenes:
       raised on a dais of three steps. Words are cut into the top step.
       Gnawed bones and a crude cage of branches lie in front of it. The
       passage back is to the south.
-    groups: [{group: boss}, {group: pip_group}]
+    encounters: [{encounter: boss}]   # Pip is an NPC placed here (scenario.yaml)
     objects:
       - id: watcher_statue
         name: kneeling statue
@@ -246,27 +253,26 @@ scenes:
       - id: boss_fight
         on: enter
         once: true
-        if: {group_defeated: patrol}
-        do:
-          - message: >-
-              "Mine," the brute growls, and lifts a spiked club. "Statue's
-              mine. Child's mine. Out!"
-          - start_combat: {groups: [boss], surprise: none}
-      - id: boss_fight_ambush
-        on: enter
-        once: true
-        if: {not: {group_defeated: patrol}}
+        if: {not: {encounter_defeated: patrol}}
         do:
           - message: >-
               "Mine," the brute growls, and lifts a spiked club. Behind you,
               feet slap on stone: the goblins from the hilltop fire have
               followed you down.
-          - start_combat: {groups: [boss, patrol], surprise: party}
+          - move_encounter: {encounter: patrol, to: here}
+          - start_combat: {encounters: [boss, patrol], surprise: party}
+        else:
+          text: >-
+            "Mine," the brute growls, and lifts a spiked club. "Statue's
+            mine. Child's mine. Out!"
+          do:
+            - start_combat: {encounters: [boss], surprise: none}
 
   - id: burial_chamber
     name: Tomb of the Delian Knights
     lit: false
-    encounters: none
+    area: tomb
+    random: none
     front_rank: 2
     first_visit: >-
       Dry, still air that has not moved in centuries. Your light picks out
@@ -277,7 +283,7 @@ scenes:
       a sword and a sun. At the far end, on a plinth, a great sarcophagus
       bears the effigy of a knight whose hands are folded over a real sword
       of dark steel. The way out is through the open slab to the south.
-    groups: [{group: delian_dead}]
+    encounters: [{encounter: delian_dead}]
     objects:
       - id: great_sarcophagus
         name: great sarcophagus
@@ -310,7 +316,7 @@ scenes:
             do:
               - give_item: delian_sword
               - set_flag: sword_taken
-              - start_combat: {groups: [delian_dead], surprise: none}
+              - start_combat: {encounters: [delian_dead], surprise: none}
       - id: small_sarcophagi
         name: stone coffins
         nouns: [coffins, sarcophagi, lids]
@@ -326,7 +332,7 @@ scenes:
               The lid scrapes aside. The knight inside opens its jaw and sits
               up. So do the others.
             do:
-              - start_combat: {groups: [delian_dead], surprise: party}
+              - start_combat: {encounters: [delian_dead], surprise: party}
           - verbs: [open, force, pry, loot]
             if: {flag: oath_sworn}
             text: >-

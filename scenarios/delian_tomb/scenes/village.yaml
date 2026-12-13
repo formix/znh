@@ -5,7 +5,7 @@ scenes:
     name: Ashford Green
     lit: true
     safe: false
-    encounters: none
+    random: none
     front_rank: 3
     first_visit: >-
       Midsummer night in Ashford. The bonfire on the green is half built, the
@@ -22,7 +22,7 @@ scenes:
           The green is a mess of mud, ash and spilled ale. Villagers huddle by
           the inn door. Smoke still drifts from the Pellow barn. The mill lane
           runs north toward the birch wood, where the raiders fled.
-    groups: [{group: raiders}]
+    encounters: [{encounter: raiders}]
     objects:
       - id: pellow_barn
         name: burning barn
@@ -33,7 +33,7 @@ scenes:
         state: {burning: true}
         description: The Pellow barn. Flames are crawling up one corner of the thatch.
         interactions:
-          - verbs: [douse, extinguish, quench]
+          - verbs: [douse, extinguish, quench, "put out"]
             if: {all: [{flag: raid_over}, {state: {pellow_barn.burning: true}}]}
             minutes: 10
             text: >-
@@ -56,10 +56,11 @@ scenes:
         on: enter
         once: true
         do:
-          - start_combat: {groups: [raiders], surprise: none}
+          - start_combat: {encounters: [raiders], surprise: none}
       - id: raid_ends
         on: combat_end
-        if: {group_defeated: raiders}
+        encounter: raiders
+        outcome: [victory, encounter_fled, encounter_surrendered, pacified]
         once: true
         do:
           - set_flag: raid_over
@@ -71,7 +72,8 @@ scenes:
               you over to the inn.
       - id: raid_ends_fled
         on: combat_end
-        if: {not: {group_defeated: raiders}}
+        encounter: raiders
+        outcome: [group_fled, group_surrendered]
         once: true
         do:
           - set_flag: raid_over
@@ -85,7 +87,7 @@ scenes:
     name: The Hearth
     lit: true
     safe: true
-    encounters: none
+    random: none
     first_visit: >-
       The inn is crammed with frightened villagers. Someone presses a cup of
       something hot into your hands before you can refuse.
@@ -94,12 +96,7 @@ scenes:
       hearth. Old Brannoc sits near the door with a spear across his knees.
       Wenna, the shepherd's girl, is lacing her boots; young Tam is wrapping
       rags around torch staves. The door east leads back to the green.
-    groups:
-      - {group: odda_group}
-      - {group: brannoc_group}
-      - {group: wenna_group}
-      - {group: tam_group}
-      - {group: hobb_group}
+    encounters: [{encounter: odda}]   # Brannoc, Wenna, Tam and Hobb are NPCs placed here (scenario.yaml)
     objects:
       - id: torch_bundle
         name: bundle of torches

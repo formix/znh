@@ -9,9 +9,9 @@
 #         scenes/village.yaml  act 1: the raid and the village
 #         scenes/wilds.yaml    act 2: the night trail and the hill
 #         scenes/tomb.yaml     act 3: the tomb
-#         creatures.yaml       creatures, groups, encounter tables
+#         creatures.yaml       creatures, encounters, random tables
 #         flow.md              scene flow diagram (Mermaid)
-#         map.md               map of the tomb and the region
+#         map.md               reference map (authors only, not read by the engine)
 #         NOTES.md             adaptation notes and gaps in the spec
 
 id: delian_tomb
@@ -37,7 +37,7 @@ flags:
   sword_taken: false
 
 counters:
-  goblins_slain: {value: 0}
+  goblins_slain: {value: 0}   # goblin fights won
 
 vocabulary:
   goblin: [goblins, gobbo, raider, raiders]
@@ -46,11 +46,44 @@ vocabulary:
   pip: [child, girl, kid]
 
 # ---------------------------------------------------------------------------
-# Talking characters. Bodies and stats come from groups in creatures.yaml.
+# Recruitable characters (section 5.5 of the spec).
+# ---------------------------------------------------------------------------
+characters:
+  brannoc:
+    role: hireling
+    level: 1
+    class: warrior
+    occupation: soldier
+    race: Human
+    abilities: {str: 13, agi: 10, sta: 14, per: 9, int: 8, luck: 11}
+    hp: 9
+    equipment: [spear, leather_armour, shield]
+    wage: {silver: 2, per: day}
+  wenna:
+    role: follower
+    occupation: shepherd
+    capacities: [tracker]
+  tam:
+    role: follower
+    occupation: farmer
+    capacities: [torchbearer]
+  hobb:
+    role: follower
+    occupation: carter
+    capacities: [porter, rope_bearer]
+  pip:
+    role: follower
+    occupation: child
+    capacities: []
+
+# ---------------------------------------------------------------------------
+# Talking characters. Odda never joins, so her body is an encounter member;
+# the others are recruitable characters.
 # ---------------------------------------------------------------------------
 npcs:
   - id: reeve_odda
-    group: odda_group
+    encounter: odda
+    scene: the_hearth
     topics:
       goblins:
         text: >-
@@ -78,7 +111,8 @@ npcs:
       _default: {text: "Odda wrings her apron. \"Ask me later. Find the girl.\""}
 
   - id: brannoc
-    group: brannoc_group
+    character: brannoc
+    scene: the_hearth
     topics:
       join:
         text: >-
@@ -88,7 +122,8 @@ npcs:
     recruit: {as: hireling, if: {flag: raid_over}}
 
   - id: wenna
-    group: wenna_group
+    character: wenna
+    scene: the_hearth
     topics:
       tracks:
         text: >-
@@ -98,19 +133,22 @@ npcs:
     recruit: {as: follower, if: {flag: raid_over}}
 
   - id: tam
-    group: tam_group
+    character: tam
+    scene: the_hearth
     topics:
       _default: {text: "Tam holds up two torches. \"I don't fight. I carry light.\""}
     recruit: {as: follower, if: {flag: raid_over}}
 
   - id: hobb
-    group: hobb_group
+    character: hobb
+    scene: the_hearth
     topics:
       _default: {text: "Hobb shoulders a coil of rope and a sack. \"Where to?\""}
     recruit: {as: follower, if: {flag: barn_saved}}
 
   - id: pip
-    group: pip_group
+    character: pip
+    scene: statue_chamber
     topics:
       big_one:
         text: >-
@@ -123,10 +161,20 @@ npcs:
 # Global triggers
 # ---------------------------------------------------------------------------
 triggers:
-  - id: count_goblin_dead
+  - id: count_goblin_fights_won
     on: combat_end
-    if: {any: [{group_defeated: raiders}, {group_defeated: patrol}, {group_defeated: warband}]}
+    encounter: [raiders, patrol, warband, boss]
+    outcome: [victory, encounter_fled, encounter_surrendered, pacified]
     do: [{add: {goblins_slain: 1}}]
+
+  # The goblin patrol keeps its post by the fire on the knoll. Every four
+  # hours, any of its members who fled earlier rally and return there.
+  - id: patrol_rounds
+    on: time
+    every: 240
+    until: {flag: pip_freed}
+    do:
+      - move_encounter: {encounter: patrol, to: gallows_knoll}
 
   - id: dawn_warning
     on: time
@@ -181,7 +229,7 @@ endings:
 
   - id: party_lost
     on: combat_end
-    outcome: party_down
+    outcome: group_down
     ending: true
     do:
       - message: Darkness. The village will wait a long time for news.
