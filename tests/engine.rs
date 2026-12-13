@@ -241,3 +241,56 @@ fn light_members_do_not_set_it_off_and_jamming_disables_it() {
     assert!(g.command("jam plate").join("\n").contains("Jammed"));
     assert!(!g.command("w").join("\n").contains("A blade sweeps"));
 }
+
+#[test]
+fn hidden_true_is_reveal_only_and_hidden_false_is_an_error() {
+    let ok = BELL_CRYPT.replace(
+        "        description: An iron trapdoor behind the altar.\n",
+        "        description: An iron trapdoor behind the altar.\n        hidden: true\n",
+    );
+    let mut g = Game::new(Scenario::from_yaml(&ok).unwrap(), 4);
+    g.start();
+    g.command("search");
+    g.command("search altar");
+    let out = g.command("open trapdoor").join("\n");
+    assert!(out.contains("don't see"), "{out}");
+    let bad = BELL_CRYPT.replace(
+        "        description: An iron trapdoor behind the altar.\n",
+        "        description: An iron trapdoor behind the altar.\n        hidden: false\n",
+    );
+    let err = Scenario::from_yaml(&bad).unwrap_err().to_string();
+    assert!(err.contains("hidden"), "{err}");
+}
+
+/// The crypt as seen with no torch, after its `enter` trigger runs `effect`.
+fn crypt_look(effect: &str) -> String {
+    let yaml = BELL_CRYPT
+        .replace(
+            "    description: Black water to the knee. Something gnaws in the dark.\n",
+            "    description: {light: Black water to the knee., infravision: Cold shapes., touch: Cold water.}\n    states: {bright: {lit: true}}\n",
+        )
+        .replace(
+            "        do: [{start_combat: {encounters: [rats], surprise: none}}]",
+            &format!("        do: [{effect}]"),
+        );
+    let mut g = Game::new(Scenario::from_yaml(&yaml).unwrap(), 4);
+    g.start();
+    g.command("douse torch");
+    for _ in 0..20 {
+        if g.st.object_state["trapdoor"]["open"] == serde_json::Value::Bool(true) {
+            break;
+        }
+        g.command("open trapdoor");
+    }
+    g.command("d");
+    assert_eq!(g.st.scene, "crypt");
+    g.command("look").join("\n")
+}
+
+#[test]
+fn a_scene_state_can_light_the_scene() {
+    let dark = crypt_look("{message: You step down.}");
+    assert!(!dark.contains("Black water"), "{dark}");
+    let lit = crypt_look("{set_scene_state: {crypt: bright}}");
+    assert!(lit.contains("Black water"), "{lit}");
+}

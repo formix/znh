@@ -21,10 +21,18 @@ decide whether the dead rise when the sword is taken.
 1. Fight the raiders on the green. Talk to Odda in the inn (`ask odda about
    pip`, `about tomb`). Recruit Brannoc, Wenna, Tam; douse the barn for Hobb.
 2. Go north through the birch wood (Wenna's `tracker` saves an hour), find
-   Pip's ribbon by searching the tracks.
+   Pip's ribbon by searching the tracks. `gather dead wood` (brambles, dead
+   leaves and fallen wood, 10 min) makes a bundle of kindling.
 3. On the knoll, fight the patrol or `sneak` behind the stones. If you sneak
    past, the patrol joins the boss fight from behind.
-4. Hall of Offerings: fight the warband, `read oath`, optionally `offer coin`.
+4. Hall of Offerings: fight the warband. The oath carving is hidden in the
+   shadows until the brazier burns: `put kindling in brazier`, then `light
+   brazier` from a burning torch. The fire lights the hall (scene state
+   `firelit`) and reveals the carving; then `read oath`, optionally `offer coin`.
+   Forgot the kindling? The Barrow Slopes, east of the knoll (area
+   `tomb_exterior`, 10 min each way, random encounters), have more:
+   `gather brambles` there. Without kindling there is no
+   oath, so the slab needs `pick lock`.
 5. Passage: `search floor` finds the plate, `jam plate` disables it;
    otherwise the blade hits the first two in marching order on the way to
    the statue (Agility 12, 1d8). Halflings don't set it off; it passes over

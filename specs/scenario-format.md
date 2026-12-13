@@ -102,8 +102,9 @@ time.
   front_rank: 2            # combat frontage, default 2
   first_visit: "Read once, on first entry."
   description: "Permanent description."
-  states:                  # optional named states that swap description
+  states:                  # optional named states (set_scene_state) that swap description and/or light
     flooded: {description: "Black water to the knee."}
+    torchlit: {lit: true}  # overrides `lit` while current
   objects: [...]
   encounters: [{encounter: bone_rats}]    # planned encounters placed here
   triggers: [...]          # local triggers, active only while here
@@ -137,6 +138,7 @@ time.
   material: iron
   portable: true
   hidden: {find: altar, dc: 10}    # revealed by searching the altar
+                                   # `hidden: true`: no search finds it; only a `reveal` effect
   rules: {key: true}               # named engine rules, as in dcc_judge
   state: {}                        # initial state values
   description: "A rusty iron key."
@@ -167,6 +169,13 @@ listed.
   and the built-in verb applies.
 
 An attempt costs `minutes` whether it succeeds or fails.
+
+**`with`.** When the command names one noun, it may be the host or the `with`
+object (`fill brazier`, `put kindling`). When it names two (`put kindling in
+brazier`), they must be the host and its `with`; an unknown noun never stands
+for the `with` object, so `put coin in brazier` does not run a `with:
+kindling` interaction. Interactions are tried in order; the first whose `if`
+holds (or that has an `else`) runs.
 
 Built-in verbs (take, drop, open, close, unlock, light, search, break, force,
 attack, give, equip...) work on any object whose rules allow them.

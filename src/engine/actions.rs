@@ -291,6 +291,7 @@ impl Game {
                 }
             }
         }
+        let two_nouns = !p.direct.is_empty() && !p.indirect.is_empty();
         let mut found: Vec<(String, usize)> = Vec::new();
         for h in &hosts {
             for (idx, inter) in sc.objects[h].interactions.iter().enumerate() {
@@ -299,6 +300,10 @@ impl Game {
                 }
                 let ok = match &inter.with {
                     None => mentioned.contains(h),
+                    // Two nouns named (`put rags in brazier`): both must be
+                    // this host and its `with`, so `put coin in brazier` does
+                    // not run the rags interaction.
+                    Some(w) if two_nouns => mentioned.contains(h) && mentioned.contains(w),
                     Some(w) => {
                         mentioned.contains(w) || (mentioned.contains(h) && hosts.contains(w))
                     }
@@ -318,13 +323,15 @@ impl Game {
                     .iter()
                     .any(|i| self.verb_matches(i, p))
                 {
+                    // A bare built-in verb (`light`) keeps its built-in
+                    // meaning rather than picking a random authored host.
                     let fits = !p.builtin
-                        || p.direct.is_empty()
-                        || p.direct.iter().all(|w| {
-                            let text = self.host_text(h);
-                            text.contains(w.as_str())
-                                || singular(w).is_some_and(|s| text.contains(s))
-                        });
+                        || !p.direct.is_empty()
+                            && p.direct.iter().all(|w| {
+                                let text = self.host_text(h);
+                                text.contains(w.as_str())
+                                    || singular(w).is_some_and(|s| text.contains(s))
+                            });
                     if fits {
                         by_host.push(h.clone());
                     }
@@ -333,7 +340,10 @@ impl Game {
             if by_host.len() == 1 {
                 let h = &by_host[0];
                 for (idx, inter) in sc.objects[h].interactions.iter().enumerate() {
-                    if self.verb_matches(inter, p) {
+                    // An unknown noun never stands for a `with` object:
+                    // `put coin` must not feed the kindling to the brazier.
+                    let with_ok = inter.with.as_ref().is_none_or(|w| mentioned.contains(w));
+                    if self.verb_matches(inter, p) && with_ok {
                         found.push((h.clone(), idx));
                     }
                 }
@@ -782,7 +792,7 @@ impl Game {
         let mut hidden: Vec<(String, String, i32)> = Vec::new();
         for (id, o) in &sc.objects {
             if let Some(h) = &o.hidden
-                && targets.contains(&h.find)
+                && h.find.as_ref().is_some_and(|f| targets.contains(f))
                 && self.st.object_loc.get(id) == Some(&here)
                 && !self.st.revealed.contains(id)
             {
@@ -792,7 +802,10 @@ impl Game {
         for t in &sc.transitions {
             if let Some(h) = &t.hidden {
                 let touches = t.from == self.st.scene || t.to == self.st.scene;
-                if touches && targets.contains(&h.find) && !self.st.revealed.contains(&t.id) {
+                if touches
+                    && h.find.as_ref().is_some_and(|f| targets.contains(f))
+                    && !self.st.revealed.contains(&t.id)
+                {
                     hidden.push((t.id.clone(), "a hidden way".into(), h.dc));
                 }
             }

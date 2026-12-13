@@ -138,12 +138,50 @@ pub struct CounterDef {
     pub thresholds: Vec<i64>,
 }
 
+/// Spec 5.2/5.3: `hidden: {find, dc, passive}` is found by searching `find`;
+/// `hidden: true` is never found by searching, only shown by a `reveal`.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "HiddenRaw")]
 pub struct Hidden {
-    pub find: String,
+    pub find: Option<String>,
     pub dc: i32,
     pub passive: Option<Passive>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum HiddenRaw {
+    Flag(bool),
+    Search(HiddenSearch),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HiddenSearch {
+    find: String,
+    dc: i32,
+    passive: Option<Passive>,
+}
+
+impl TryFrom<HiddenRaw> for Hidden {
+    type Error = String;
+    fn try_from(r: HiddenRaw) -> Result<Self, String> {
+        match r {
+            HiddenRaw::Flag(true) => Ok(Hidden {
+                find: None,
+                dc: 0,
+                passive: None,
+            }),
+            HiddenRaw::Flag(false) => {
+                Err("`hidden: false` is not allowed; leave `hidden` out".into())
+            }
+            HiddenRaw::Search(h) => Ok(Hidden {
+                find: Some(h.find),
+                dc: h.dc,
+                passive: h.passive,
+            }),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -204,6 +242,8 @@ pub struct ObjectDef {
 #[serde(deny_unknown_fields)]
 pub struct SceneState {
     pub description: Option<Text>,
+    /// Overrides the scene's `lit` while this state is current.
+    pub lit: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

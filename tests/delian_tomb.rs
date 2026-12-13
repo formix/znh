@@ -46,6 +46,7 @@ const TO_THE_KNOLL: &[&str] = &[
     "e",
     "n",
     "search tracks",
+    "gather dead wood",
     "n",
 ];
 
@@ -53,7 +54,7 @@ const TO_THE_KNOLL: &[&str] = &[
 fn loads_and_validates() {
     let sc = scenario();
     assert_eq!(sc.id, "delian_tomb");
-    assert_eq!(sc.scenes.len(), 8);
+    assert_eq!(sc.scenes.len(), 9);
     assert_eq!(sc.endings.len(), 4);
     // `on:` stayed a string key (YAML 1.2) for every trigger.
     assert!(sc.triggers.iter().all(|t| !t.id.is_empty()));
@@ -70,6 +71,8 @@ fn walkthrough_reaches_the_best_ending_for_many_seeds() {
             &[
                 "attack goblins",
                 "d",
+                "put kindling in brazier",
+                "light brazier",
                 "read the oath",
                 "offer coin",
                 "n",
@@ -141,7 +144,10 @@ fn interaction_verbs_resolve_without_a_matching_noun() {
     let mut g = Game::new(scenario(), 5);
     g.start();
     run(&mut g, TO_THE_KNOLL);
-    run(&mut g, &["attack goblins", "d"]);
+    run(
+        &mut g,
+        &["attack goblins", "d", "fill brazier", "light the brazier"],
+    );
     assert!(!g.st.flag("knows_oath"));
     // `examine` is not `read`: looking does not memorise the oath.
     let x = g.command("examine inscription").join("\n");
@@ -280,4 +286,141 @@ fn bringing_pip_home_without_the_sword() {
         }
     }
     assert_eq!(g.ended(), Some("pip_home"));
+}
+
+#[test]
+fn the_oath_carving_shows_only_once_the_brazier_burns() {
+    let mut g = Game::new(scenario(), 7);
+    g.start();
+    run(&mut g, TO_THE_KNOLL);
+    assert!(g.command("inventory").join("\n").contains("kindling"));
+    run(&mut g, &["attack goblins", "d"]);
+    assert_eq!(g.st.scene, "antechamber");
+    let look = g.command("look").join("\n");
+    assert!(!look.contains("long inscription"), "{look}");
+    // Hidden, and no search finds it.
+    assert!(g.command("read the oath").join("\n").contains("don't see"));
+    g.command("search");
+    g.command("search brazier");
+    assert!(
+        g.command("examine inscription")
+            .join("\n")
+            .contains("don't see")
+    );
+    // An unknown noun is an offering, not fuel.
+    let out = g.command("put coin in brazier").join("\n");
+    assert!(out.contains("place your offering"), "{out}");
+    assert!(g.st.flag("made_offering"));
+    // No fuel yet.
+    let out = g.command("light brazier").join("\n");
+    assert!(out.contains("nothing in the bowl to burn"), "{out}");
+    // Fuel it, but with no flame.
+    g.command("douse torch");
+    let out = g.command("put kindling in brazier").join("\n");
+    assert!(out.contains("heap the dry branches"), "{out}");
+    let out = g.command("light brazier").join("\n");
+    assert!(out.contains("no flame"), "{out}");
+    assert!(g.command("read oath").join("\n").contains("don't see"));
+    // Light a torch, then the brazier: the hall is lit and the oath shows.
+    g.command("light torch");
+    let out = g.command("light brazier").join("\n");
+    assert!(out.contains("leap out of the shadow"), "{out}");
+    g.command("douse torch");
+    let look = g.command("look").join("\n");
+    assert!(look.contains("long inscription"), "{look}");
+    assert!(
+        look.contains("Firelight"),
+        "lit by the brazier, not a torch: {look}"
+    );
+    g.command("read the oath");
+    assert!(g.st.flag("knows_oath"));
+    assert!(
+        g.command("light brazier")
+            .join("\n")
+            .contains("already burning")
+    );
+}
+
+#[test]
+fn the_dead_wood_gives_one_bundle_at_a_time() {
+    let mut g = Game::new(scenario(), 2);
+    g.start();
+    run(&mut g, &TO_THE_KNOLL[..TO_THE_KNOLL.len() - 2]);
+    assert_eq!(g.st.scene, "birch_wood");
+    let out = g.command("collect brambles").join("\n");
+    assert!(out.contains("fat bundle"), "{out}");
+    assert!(
+        g.command("gather leaves")
+            .join("\n")
+            .contains("already carry")
+    );
+}
+
+#[test]
+fn the_barrow_slopes_are_always_open_and_give_kindling() {
+    let mut g = Game::new(scenario(), 4);
+    g.start();
+    // Skip the wood's kindling this time.
+    run(&mut g, &TO_THE_KNOLL[..TO_THE_KNOLL.len() - 2]);
+    play(&mut g, "n");
+    assert_eq!(g.st.scene, "gallows_knoll");
+    play(&mut g, "attack goblins");
+    // Open from the start, before anyone has been inside.
+    let look = g.command("look").join("\n");
+    assert!(look.contains("scrub and thorn"), "{look}");
+    play(&mut g, "d");
+    assert_eq!(g.st.scene, "antechamber");
+    assert!(
+        g.command("light brazier")
+            .join("\n")
+            .contains("nothing in the bowl")
+    );
+    for (dir, to) in [("u", "gallows_knoll"), ("e", "barrow_slopes")] {
+        for _ in 0..5 {
+            if g.st.scene == to {
+                break;
+            }
+            play(&mut g, dir);
+        }
+        assert_eq!(g.st.scene, to);
+    }
+    let out = g.command("gather brambles").join("\n");
+    assert!(out.contains("fat bundle"), "{out}");
+    for (dir, to) in [("w", "gallows_knoll"), ("d", "antechamber")] {
+        for _ in 0..5 {
+            if g.st.scene == to {
+                break;
+            }
+            play(&mut g, dir);
+        }
+        assert_eq!(g.st.scene, to);
+    }
+    g.command("put kindling in brazier");
+    assert!(
+        g.command("light brazier")
+            .join("\n")
+            .contains("leap out of the shadow")
+    );
+}
+
+#[test]
+fn a_porter_carries_the_kindling() {
+    // TO_THE_KNOLL recruits Hobb, the porter.
+    let mut g = Game::new(scenario(), 2);
+    g.start();
+    run(&mut g, &TO_THE_KNOLL[..TO_THE_KNOLL.len() - 2]);
+    let out = g.command("gather dead wood").join("\n");
+    assert!(out.contains("Hobb takes it"), "{out}");
+    // Without Hobb, the group carries it itself.
+    let mut g = Game::new(scenario(), 2);
+    g.start();
+    let no_hobb: Vec<&str> = TO_THE_KNOLL[..TO_THE_KNOLL.len() - 2]
+        .iter()
+        .copied()
+        .filter(|c| *c != "recruit hobb")
+        .collect();
+    run(&mut g, &no_hobb);
+    assert_eq!(g.st.scene, "birch_wood");
+    let out = g.command("gather dead wood").join("\n");
+    assert!(out.contains("fat bundle") && !out.contains("Hobb"), "{out}");
 }
