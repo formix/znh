@@ -2,7 +2,7 @@
 //! saves at once, and `--load` resumes the save.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const SCENARIO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/scenarios/delian_tomb");
@@ -16,7 +16,7 @@ fn workdir(name: &str) -> PathBuf {
     d
 }
 
-fn znh(dir: &PathBuf, args: &[&str], input: &str) -> String {
+fn znh(dir: &Path, args: &[&str], input: &str) -> String {
     let mut child = Command::new(env!("CARGO_BIN_EXE_znh"))
         .args(["play", SCENARIO])
         .args(args)
@@ -36,7 +36,7 @@ fn znh(dir: &PathBuf, args: &[&str], input: &str) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
-fn saved_commands(dir: &PathBuf) -> Vec<String> {
+fn saved_commands(dir: &Path) -> Vec<String> {
     let text = std::fs::read_to_string(dir.join(SAVE)).expect("save written");
     let v: serde_json::Value = serde_json::from_str(&text).unwrap();
     v["commands"]
