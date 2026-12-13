@@ -167,7 +167,7 @@ scenes:
       A long, high chamber. The kneeling stone knight fills the far end,
       raised on a dais of three steps. Words are cut into the top step.
       Gnawed bones and a crude cage of branches lie in front of it. The
-      passage back is to the south.
+      passage back is to the east.
     encounters: [{encounter: boss}]   # Pip is an NPC placed here (scenario.yaml)
     objects:
       - id: watcher_statue

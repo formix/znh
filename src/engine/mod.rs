@@ -1,0 +1,669 @@
+//! The interpreter: game state, exploration loop, triggers and effects.
+//!
+//! `Game::command` takes one line of player input and returns the text to
+//! show. Every accepted line goes into a journal; a save is the scenario id,
+//! the seed and that journal, so loading replays the game exactly.
+
+mod actions;
+mod combat;
+mod cond;
+mod effects;
+pub mod state;
+mod time;
+
+pub use state::*;
+
+use crate::dice::Rng;
+use crate::parser::Parser;
+use crate::party::{Member, Status, generate_pc};
+use crate::scenario::validate::parse_clock;
+use crate::scenario::{Home, Role, Scenario, Sense, Text};
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+
+pub struct Game {
+    sc: Rc<Scenario>,
+    pub st: State,
+    rng: Rng,
+    parser: Rc<Parser>,
+    out: Vec<String>,
+    seed: u64,
+    journal: Vec<String>,
+    depth: u32,
+    /// True while a trap trigger (one with `rearm`) runs its effects.
+    trap_context: bool,
+}
+
+impl Game {
+    /// Set up a new game. Call `start` to get the opening text.
+    pub fn new(sc: Scenario, seed: u64) -> Game {
+        let sc = Rc::new(sc);
+        let mut verbs: Vec<&str> = Vec::new();
+        for o in sc.objects.values() {
+            for i in &o.interactions {
+                verbs.extend(i.verbs.iter().map(|v| v.as_str()));
+            }
+        }
+        let parser = Rc::new(Parser::new(verbs));
+        let mut rng = Rng::new(seed);
+        let start_minute = sc
+            .start
+            .time
+            .as_deref()
+            .and_then(parse_clock)
+            .unwrap_or(8 * 60);
+
+        let mut object_loc = BTreeMap::new();
+        let mut object_state = BTreeMap::new();
+        for (id, o) in &sc.objects {
+            let loc = match &sc.object_home[id] {
+                Home::Scene(s) => Loc::Scene(s.clone()),
+                _ => Loc::Nowhere,
+            };
+            object_loc.insert(id.clone(), loc);
+            object_state.insert(id.clone(), o.state.clone().into_iter().collect());
+        }
+
+        let mut placed: BTreeMap<String, String> = BTreeMap::new();
+        for s in &sc.scenes {
+            for p in &s.encounters {
+                placed.insert(p.encounter.clone(), s.id.clone());
+            }
+        }
+        let mut encounters = BTreeMap::new();
+        for (id, e) in &sc.encounters {
+            let mut members = Vec::new();
+            for m in &e.members {
+                let c = &sc.creatures[&m.creature];
+                for i in 0..m.count.unwrap_or(1) {
+                    let hp = match (c.hp, &c.hd) {
+                        (Some(hp), _) => hp,
+                        (None, Some(hd)) => rng.roll_expr(hd).total.max(1),
+                        _ => 1,
+                    };
+                    let name = match (&m.name, m.count.unwrap_or(1)) {
+                        (Some(n), _) => n.clone(),
+                        (None, 1) => c.name.clone(),
+                        (None, _) => format!("{} {}", c.name, i + 1),
+                    };
+                    members.push(Foe {
+                        name,
+                        creature: m.creature.clone(),
+                        hp,
+                        status: FoeStatus::Alive,
+                    });
+                }
+            }
+            encounters.insert(
+                id.clone(),
+                EncounterState {
+                    scene: placed.get(id).cloned(),
+                    attitude: e.attitude.clone(),
+                    members,
+                    parley_rolls: 0,
+                    met: false,
+                },
+            );
+        }
+
+        let npc_scene = sc
+            .npcs
+            .iter()
+            .map(|n| (n.id.clone(), n.scene.clone()))
+            .collect();
+        let pcs = sc.party.pcs.as_ref().map(|p| p.count).unwrap_or(4);
+        let mut group: Vec<Member> = Vec::new();
+        // PCs never share a name with each other or with the scenario's people.
+        let reserved: Vec<String> = sc
+            .characters
+            .iter()
+            .map(|(id, c)| {
+                c.name
+                    .clone()
+                    .unwrap_or_else(|| crate::party::capitalize(id))
+            })
+            .chain(sc.npcs.iter().map(|n| crate::party::capitalize(&n.id)))
+            .collect();
+        for i in 0..pcs as usize {
+            let taken: Vec<String> = group
+                .iter()
+                .map(|m| m.name.clone())
+                .chain(reserved.iter().cloned())
+                .collect();
+            group.push(generate_pc(&mut rng, i, &taken));
+        }
+
+        let st = State {
+            now: start_minute,
+            start_minute,
+            scene: sc.start.scene.clone(),
+            previous_scene: None,
+            last_safe_scene: None,
+            mode: Mode::Exploration,
+            combat: None,
+            flags: sc.flags.clone(),
+            counters: sc
+                .counters
+                .iter()
+                .map(|(k, c)| (k.clone(), c.value))
+                .collect(),
+            object_state,
+            object_loc,
+            revealed: BTreeSet::new(),
+            concealed: BTreeSet::new(),
+            descriptions: BTreeMap::new(),
+            scene_states: BTreeMap::new(),
+            visited: BTreeSet::new(),
+            encounters,
+            group,
+            npc_scene,
+            fired: BTreeSet::new(),
+            disabled: BTreeSet::new(),
+            unarmed: BTreeMap::new(),
+            random_counts: BTreeMap::new(),
+            schedules: Vec::new(),
+            light_on: sc.start.light.as_deref() == Some("lit"),
+            loud: false,
+            ended: None,
+            morale_done: BTreeSet::new(),
+            death_in_area: false,
+        };
+        Game {
+            sc,
+            st,
+            rng,
+            parser,
+            out: Vec::new(),
+            seed,
+            journal: Vec::new(),
+            depth: 0,
+            trap_context: false,
+        }
+    }
+
+    /// Opening text: title, the group, and the first scene.
+    pub fn start(&mut self) -> Vec<String> {
+        let sc = self.sc.clone();
+        self.say(format!("*** {} ***", sc.title));
+        self.say("Your group:".to_string());
+        let roster: Vec<String> = self.st.group.iter().map(roster_line).collect();
+        for line in roster {
+            self.say(line);
+        }
+        self.say("Type `help` for commands.".to_string());
+        let start = sc.start.scene.clone();
+        self.enter_scene(&start, None);
+        std::mem::take(&mut self.out)
+    }
+
+    /// Run one line of player input.
+    pub fn command(&mut self, input: &str) -> Vec<String> {
+        let input = input.trim();
+        if input.is_empty() {
+            return vec![];
+        }
+        self.journal.push(input.to_string());
+        if self.st.ended.is_some() {
+            self.say("The game is over.".to_string());
+        } else {
+            self.run_command(input);
+        }
+        std::mem::take(&mut self.out)
+    }
+
+    /// Rebuild a game from its seed and journal (loading a save).
+    pub fn replay(sc: Scenario, seed: u64, journal: &[String]) -> Game {
+        let mut g = Game::new(sc, seed);
+        g.start();
+        for line in journal {
+            g.command(line);
+        }
+        g
+    }
+
+    /// Describe the current scene without recording a command.
+    pub fn look(&mut self) -> Vec<String> {
+        self.describe_scene(false);
+        std::mem::take(&mut self.out)
+    }
+
+    pub fn seed(&self) -> u64 {
+        self.seed
+    }
+
+    pub fn journal(&self) -> &[String] {
+        &self.journal
+    }
+
+    pub fn scenario(&self) -> &Scenario {
+        &self.sc
+    }
+
+    pub fn ended(&self) -> Option<&str> {
+        self.st.ended.as_deref()
+    }
+
+    pub fn in_combat(&self) -> bool {
+        self.st.mode == Mode::Combat
+    }
+
+    // -- output -------------------------------------------------------------
+
+    fn say(&mut self, text: String) {
+        self.out.push(text);
+    }
+
+    /// Render a text with the group's current senses and substitutions.
+    fn render(&self, text: &Text) -> String {
+        let raw = text.get(self.sense()).to_string();
+        self.substitute(&raw)
+    }
+
+    fn substitute(&self, raw: &str) -> String {
+        if !raw.contains('{') {
+            return raw.to_string();
+        }
+        let mut out = String::new();
+        let mut rest = raw;
+        while let Some(open) = rest.find('{') {
+            out.push_str(&rest[..open]);
+            let Some(close) = rest[open..].find('}') else {
+                out.push_str(&rest[open..]);
+                return out;
+            };
+            let key = &rest[open + 1..open + close];
+            let value = if let Some(f) = key.strip_prefix("flag.") {
+                Some(self.st.flag(f).to_string())
+            } else if let Some(c) = key.strip_prefix("counter.") {
+                Some(self.st.counters.get(c).copied().unwrap_or(0).to_string())
+            } else if key == "pc.leader" {
+                self.leader().map(|i| self.st.group[i].name.clone())
+            } else {
+                None
+            };
+            match value {
+                Some(v) => out.push_str(&v),
+                None => out.push_str(&rest[open..=open + close]),
+            }
+            rest = &rest[open + close + 1..];
+        }
+        out.push_str(rest);
+        out
+    }
+
+    // -- senses and light ------------------------------------------------------
+
+    fn has_light_source(&self) -> bool {
+        let sc = &self.sc;
+        self.st.object_loc.iter().any(|(id, loc)| {
+            *loc == Loc::Group
+                && sc.objects[id]
+                    .rules
+                    .get("light_source")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false)
+        }) || self.st.group.iter().any(|m| {
+            m.is_up()
+                && (m.capacities.iter().any(|c| c == "torchbearer")
+                    || m.gear.iter().any(|g| {
+                        g.to_lowercase().contains("torch") || g.to_lowercase().contains("lantern")
+                    }))
+        })
+    }
+
+    fn scene_lit(&self) -> bool {
+        self.sc.scene(&self.st.scene).map(|s| s.lit).unwrap_or(true)
+            || (self.st.light_on && self.has_light_source())
+    }
+
+    fn sense(&self) -> Sense {
+        if self.scene_lit() {
+            Sense::Light
+        } else if self
+            .st
+            .group
+            .iter()
+            .any(|m| m.is_up() && m.is_active_role() && m.infravision())
+        {
+            Sense::Infravision
+        } else {
+            Sense::Touch
+        }
+    }
+
+    // -- the group -------------------------------------------------------------
+
+    /// Index of the leader: the first active member standing.
+    fn leader(&self) -> Option<usize> {
+        self.st
+            .group
+            .iter()
+            .position(|m| m.is_active_role() && m.is_up())
+    }
+
+    fn active_up(&self) -> Vec<usize> {
+        (0..self.st.group.len())
+            .filter(|i| self.st.group[*i].is_active_role() && self.st.group[*i].is_up())
+            .collect()
+    }
+
+    fn followers(&self) -> Vec<usize> {
+        (0..self.st.group.len())
+            .filter(|i| self.st.group[*i].role == Role::Follower && self.st.group[*i].is_up())
+            .collect()
+    }
+
+    // -- visibility ------------------------------------------------------------
+
+    fn visible(&self, id: &str) -> bool {
+        let hidden = self
+            .sc
+            .objects
+            .get(id)
+            .map(|o| o.hidden.is_some())
+            .or_else(|| self.sc.transition(id).map(|t| t.hidden.is_some()))
+            .unwrap_or(false);
+        if hidden {
+            self.st.revealed.contains(id)
+        } else {
+            !self.st.concealed.contains(id)
+        }
+    }
+
+    /// Objects the group can see in the current scene.
+    fn scene_objects(&self) -> Vec<String> {
+        let here = Loc::Scene(self.st.scene.clone());
+        self.st
+            .object_loc
+            .iter()
+            .filter(|(id, loc)| **loc == here && self.visible(id))
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    fn carried_objects(&self) -> Vec<String> {
+        self.st
+            .object_loc
+            .iter()
+            .filter(|(_, loc)| **loc == Loc::Group)
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    /// Encounters standing in the current scene.
+    fn encounters_here(&self) -> Vec<String> {
+        self.st
+            .encounters
+            .iter()
+            .filter(|(_, e)| e.scene.as_deref() == Some(&self.st.scene))
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    /// NPCs standing in the current scene and not in the group.
+    fn npcs_here(&self) -> Vec<String> {
+        self.st
+            .npc_scene
+            .iter()
+            .filter(|(_, s)| s.as_deref() == Some(&self.st.scene))
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    /// Exits from the current scene: (transition id, destination).
+    fn exits(&self) -> Vec<(String, String)> {
+        let here = &self.st.scene;
+        let mut v = Vec::new();
+        for t in &self.sc.transitions {
+            if !self.visible(&t.id) {
+                continue;
+            }
+            if &t.from == here {
+                v.push((t.id.clone(), t.to.clone()));
+            } else if &t.to == here && !t.one_way {
+                v.push((t.id.clone(), t.from.clone()));
+            }
+        }
+        v
+    }
+
+    // -- describing ----------------------------------------------------------
+
+    fn describe_scene(&mut self, first_visit: bool) {
+        let sc = self.sc.clone();
+        let Some(scene) = sc.scene(&self.st.scene) else {
+            return;
+        };
+        let sense = self.sense();
+        let mut head = format!("== {} ==", scene.name);
+        if sense != Sense::Light {
+            head.push_str(if sense == Sense::Infravision {
+                " (dark: infravision)"
+            } else {
+                " (dark: by touch)"
+            });
+        }
+        self.say(head);
+        if first_visit && let Some(t) = &scene.first_visit {
+            let s = self.render(t);
+            self.say(s);
+        }
+        let desc = self
+            .st
+            .scene_states
+            .get(&scene.id)
+            .and_then(|state| scene.states.get(state))
+            .and_then(|s| s.description.as_ref())
+            .or(scene.description.as_ref());
+        if let Some(t) = desc {
+            let s = self.render(t);
+            self.say(s);
+        }
+        let mut exits = Vec::new();
+        for (tid, _) in self.exits() {
+            let t = sc.transition(&tid).unwrap();
+            if let Some(end) = t.ends.get(&self.st.scene) {
+                let name = end
+                    .direction
+                    .clone()
+                    .or_else(|| end.words.first().cloned())
+                    .unwrap_or(tid.clone());
+                exits.push(name);
+            }
+        }
+        if !exits.is_empty() {
+            self.say(format!("Exits: {}.", exits.join(", ")));
+        }
+        let items: Vec<String> = self
+            .scene_objects()
+            .iter()
+            .filter(|id| sc.objects[*id].portable)
+            .map(|id| sc.objects[id].name.clone())
+            .collect();
+        if !items.is_empty() {
+            self.say(format!("You see: {}.", items.join(", ")));
+        }
+        let npcs: Vec<String> = self.npcs_here().iter().map(|n| self.npc_name(n)).collect();
+        if !npcs.is_empty() {
+            self.say(format!("People here: {}.", npcs.join(", ")));
+        }
+        // Encounters are listed once met; until then the scene text tells.
+        for e in self.encounters_here() {
+            let es = &self.st.encounters[&e];
+            if es.met && !es.defeated() && self.npc_for_encounter(&e).is_none() {
+                let alive = es
+                    .members
+                    .iter()
+                    .filter(|m| m.status == FoeStatus::Alive)
+                    .count();
+                self.say(format!(
+                    "{}: {alive} here.",
+                    capital(&sc.encounters[&e].name)
+                ));
+            }
+        }
+    }
+
+    fn npc_for_encounter(&self, enc: &str) -> Option<String> {
+        self.sc
+            .npcs
+            .iter()
+            .find(|n| n.encounter.as_deref() == Some(enc))
+            .map(|n| n.id.clone())
+    }
+
+    fn npc_name(&self, id: &str) -> String {
+        let sc = &self.sc;
+        let Some(n) = sc.npc(id) else {
+            return id.to_string();
+        };
+        if let Some(c) = &n.character {
+            return sc
+                .characters
+                .get(c)
+                .and_then(|c| c.name.clone())
+                .unwrap_or_else(|| crate::party::capitalize(c));
+        }
+        if let Some(e) = &n.encounter {
+            return sc.encounters[e].name.clone();
+        }
+        id.to_string()
+    }
+
+    /// Move the group into a scene: area bookkeeping, description, passive
+    /// perception and `enter` triggers.
+    fn enter_scene(&mut self, id: &str, via: Option<&str>) {
+        let sc = self.sc.clone();
+        let old_area = sc.scene(&self.st.scene).and_then(|s| s.area.clone());
+        let new_scene = sc.scene(id).expect("validated scene");
+        if self.st.visited.contains(&self.st.scene) && self.st.scene != id {
+            self.st.previous_scene = Some(self.st.scene.clone());
+        }
+        self.st.scene = id.to_string();
+        if old_area != new_scene.area {
+            self.leave_area(old_area.as_deref());
+        }
+        if new_scene.safe {
+            self.st.last_safe_scene = Some(id.to_string());
+        }
+        let first = self.st.visited.insert(id.to_string());
+        self.describe_scene(first);
+        self.passive_perception();
+        self.fire(
+            effects::Event::new(crate::scenario::EventKind::Enter)
+                .scene(id)
+                .via(via),
+        );
+    }
+
+    fn leave_area(&mut self, old_area: Option<&str>) {
+        self.st.morale_done.clear();
+        self.st.death_in_area = false;
+        // Manual traps re-arm once the group leaves their area (spec 6.5).
+        let rearmed: Vec<String> = self
+            .st
+            .unarmed
+            .iter()
+            .filter(
+                |(_, u)| matches!(u, Unarmed::Manual { area, .. } if area.as_deref() == old_area),
+            )
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in rearmed {
+            self.st.unarmed.remove(&id);
+        }
+    }
+
+    /// Members whose race grants a passive chance notice hidden things.
+    fn passive_perception(&mut self) {
+        let sc = self.sc.clone();
+        let mut hidden: Vec<(String, String, crate::scenario::Passive)> = Vec::new();
+        let here = self.st.scene.clone();
+        for id in self
+            .st
+            .object_loc
+            .iter()
+            .filter(|(_, l)| **l == Loc::Scene(here.clone()))
+            .map(|(id, _)| id.clone())
+        {
+            let o = &sc.objects[&id];
+            if let Some(p) = o.hidden.as_ref().and_then(|h| h.passive.clone())
+                && !self.st.revealed.contains(&id)
+            {
+                hidden.push((id.clone(), o.name.clone(), p));
+            }
+        }
+        for t in &sc.transitions {
+            if (t.from == here || t.to == here)
+                && !self.st.revealed.contains(&t.id)
+                && let Some(p) = t.hidden.as_ref().and_then(|h| h.passive.clone())
+            {
+                hidden.push((t.id.clone(), "a hidden way".into(), p));
+            }
+        }
+        for (id, name, passive) in hidden {
+            let lookers: Vec<usize> = self
+                .active_up()
+                .into_iter()
+                .filter(|i| passive.races.contains(&self.st.group[*i].race))
+                .collect();
+            for i in lookers {
+                let m = &self.st.group[i];
+                let (mname, mmod) = (m.name.clone(), m.modifier("Personality"));
+                let roll = self.rng.die(20);
+                if roll + mmod >= passive.dc {
+                    self.say(format!(
+                        "{mname} notices something: {name}. (passive d20 {roll}{mmod:+} vs {})",
+                        passive.dc
+                    ));
+                    self.st.revealed.insert(id.clone());
+                    break;
+                }
+            }
+        }
+    }
+
+    fn member_down(&mut self, i: usize) {
+        let m = &mut self.st.group[i];
+        if m.status == Status::Ok && m.hp <= 0 {
+            m.status = Status::Down;
+            let name = m.name.clone();
+            let active = m.is_active_role();
+            self.say(format!("{name} falls!"));
+            if active {
+                self.st.death_in_area = true;
+            }
+        }
+    }
+}
+
+fn capital(s: &str) -> String {
+    crate::party::capitalize(s)
+}
+
+pub fn roster_line(m: &Member) -> String {
+    let mut s = format!(
+        "  {} ({} {} {}, {}) hp {}/{}",
+        m.name,
+        m.role_name(),
+        m.race,
+        m.occupation.to_lowercase(),
+        m.status_text(),
+        m.hp,
+        m.max_hp
+    );
+    if !m.capacities.is_empty() {
+        s.push_str(&format!(" [{}]", m.capacities.join(", ")));
+    }
+    s
+}
+
+impl Member {
+    pub fn status_text(&self) -> &'static str {
+        match self.status {
+            Status::Ok => "up",
+            Status::Down => "down",
+            Status::Dead => "dead",
+        }
+    }
+}

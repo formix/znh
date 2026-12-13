@@ -1,0 +1,283 @@
+//! The Delian Tomb test scenario, played through the public API.
+
+use znh::engine::Mode;
+use znh::{Game, Scenario};
+
+fn scenario() -> Scenario {
+    Scenario::load_dir(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/scenarios/delian_tomb"
+    ))
+    .expect("Delian Tomb loads")
+}
+
+/// Run a command; any fight it starts is resolved with `fight`.
+fn play(g: &mut Game, cmd: &str) -> String {
+    let mut out = g.command(cmd).join("\n");
+    let mut guard = 0;
+    while g.in_combat() && guard < 5 {
+        out.push('\n');
+        out.push_str(&g.command("fight").join("\n"));
+        guard += 1;
+    }
+    out
+}
+
+fn run(g: &mut Game, cmds: &[&str]) -> String {
+    cmds.iter()
+        .map(|c| play(g, c))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+const TO_THE_KNOLL: &[&str] = &[
+    "fight",
+    "go inn",
+    "ask odda about pip",
+    "ask odda about the tomb",
+    "recruit brannoc",
+    "recruit wenna",
+    "recruit tam",
+    "take torches",
+    "e",
+    "put out the burning barn",
+    "w",
+    "recruit hobb",
+    "e",
+    "n",
+    "search tracks",
+    "n",
+];
+
+#[test]
+fn loads_and_validates() {
+    let sc = scenario();
+    assert_eq!(sc.id, "delian_tomb");
+    assert_eq!(sc.scenes.len(), 8);
+    assert_eq!(sc.endings.len(), 4);
+    // `on:` stayed a string key (YAML 1.2) for every trigger.
+    assert!(sc.triggers.iter().all(|t| !t.id.is_empty()));
+}
+
+#[test]
+fn walkthrough_reaches_the_best_ending_for_many_seeds() {
+    for seed in 1..=12 {
+        let mut g = Game::new(scenario(), seed);
+        let mut log = g.start().join("\n");
+        log.push_str(&run(&mut g, TO_THE_KNOLL));
+        log.push_str(&run(
+            &mut g,
+            &[
+                "attack goblins",
+                "d",
+                "read the oath",
+                "offer coin",
+                "n",
+                "w",
+                "take key",
+                "unlock cage",
+                "search statue",
+                "swear oath",
+                "n",
+                "take sword",
+            ],
+        ));
+        // Walk home; a random fight on the way can interrupt a move.
+        for (dir, to) in [
+            ("s", "statue_chamber"),
+            ("e", "blade_hall"),
+            ("s", "antechamber"),
+            ("u", "gallows_knoll"),
+            ("s", "birch_wood"),
+            ("s", "village_green"),
+        ] {
+            for _ in 0..5 {
+                if g.st.scene == to || g.ended().is_some() {
+                    break;
+                }
+                log.push_str(&play(&mut g, dir));
+            }
+        }
+        assert_eq!(
+            g.ended(),
+            Some("pip_home_with_sword"),
+            "seed {seed}:\n{log}"
+        );
+        assert!(g.st.flag("oath_sworn") && g.st.flag("pip_freed") && g.st.flag("barn_saved"));
+        assert_eq!(
+            g.st.counters["goblins_slain"], 4,
+            "raiders, patrol, warband, boss"
+        );
+    }
+}
+
+#[test]
+fn taking_the_sword_without_the_oath_wakes_the_dead() {
+    let mut g = Game::new(scenario(), 3);
+    g.start();
+    run(&mut g, TO_THE_KNOLL);
+    run(
+        &mut g,
+        &["attack goblins", "d", "n", "w", "take key", "unlock cage"],
+    );
+    // Pick the lock until it opens (a check), then take the sword.
+    for _ in 0..40 {
+        if g.st.object_state["back_slab"]["open"] == serde_json::Value::Bool(true) {
+            break;
+        }
+        play(&mut g, "search statue");
+        play(&mut g, "pick lock");
+    }
+    play(&mut g, "n");
+    assert_eq!(g.st.scene, "burial_chamber");
+    let out = g.command("take sword").join("\n");
+    assert!(out.contains("four things in rotted mail"), "{out}");
+    assert!(g.in_combat());
+    assert!(g.command("take sword").join("\n").contains("fighting"));
+}
+
+#[test]
+fn interaction_verbs_resolve_without_a_matching_noun() {
+    let mut g = Game::new(scenario(), 5);
+    g.start();
+    run(&mut g, TO_THE_KNOLL);
+    run(&mut g, &["attack goblins", "d"]);
+    assert!(!g.st.flag("knows_oath"));
+    // `examine` is not `read`: looking does not memorise the oath.
+    let x = g.command("examine inscription").join("\n");
+    assert!(x.contains("I, who stand here"), "{x}");
+    assert!(!g.st.flag("knows_oath"));
+    g.command("study the words");
+    assert!(g.st.flag("knows_oath"));
+    // `get coins` uses the brazier's authored `take`.
+    let out = g.command("get coins").join("\n");
+    assert!(out.contains("room feels colder"), "{out}");
+    assert!(g.st.flag("robbed_offerings"));
+    assert!(g.command("take coins").join("\n").contains("already have"));
+}
+
+#[test]
+fn sneaking_past_brings_the_patrol_to_the_boss_fight() {
+    for seed in 1..200 {
+        let mut g = Game::new(scenario(), seed);
+        g.start();
+        run(&mut g, TO_THE_KNOLL);
+        g.command("sneak past the goblins");
+        if g.in_combat() {
+            continue;
+        }
+        assert!(g.st.flag("slipped_past"));
+        run(&mut g, &["d", "n"]);
+        let out = g.command("w").join("\n");
+        if g.st.scene != "statue_chamber" {
+            continue; // the group fell to the blade trap first
+        }
+        assert!(out.contains("feet slap on stone"), "{out}");
+        let combat = g.st.combat.clone().expect("boss fight");
+        assert!(combat.encounters.contains(&"patrol".to_string()));
+        assert!(combat.encounters.contains(&"boss".to_string()));
+        assert_eq!(combat.surprise, "party");
+        return;
+    }
+    panic!("no seed sneaked past the patrol");
+}
+
+#[test]
+fn dawn_ends_the_game() {
+    let mut g = Game::new(scenario(), 9);
+    g.start();
+    g.command("fight");
+    assert_eq!(g.st.mode, Mode::Exploration);
+    let mut log = String::new();
+    while g.ended().is_none() {
+        log.push_str(&g.command("wait 60").join("\n"));
+    }
+    assert!(log.contains("colour of dishwater"), "04:00 warning");
+    assert_eq!(g.ended(), Some("too_late"));
+    assert!(g.st.clock().starts_with("06:00"));
+}
+
+#[test]
+fn followers_check_morale_on_the_first_dungeon_encounter() {
+    let mut g = Game::new(scenario(), 11);
+    g.start();
+    run(&mut g, TO_THE_KNOLL);
+    play(&mut g, "attack goblins");
+    let out = g.command("d").join("\n");
+    let checks = out.matches("morale 2d6").count();
+    assert_eq!(checks, 3, "Wenna, Tam and Hobb each roll once:\n{out}");
+    g.command("fight");
+    // Only once per dungeon visit.
+    let out = g.command("n").join("\n") + &g.command("w").join("\n");
+    assert!(
+        !out.contains("vs 7, first encounter") && !out.contains("first encounter"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_save_replays_to_the_same_state() {
+    let mut g = Game::new(scenario(), 21);
+    g.start();
+    run(&mut g, TO_THE_KNOLL);
+    run(
+        &mut g,
+        &[
+            "sneak past goblins",
+            "fight",
+            "d",
+            "fight",
+            "n",
+            "search floor",
+        ],
+    );
+    let copy = Game::replay(scenario(), g.seed(), g.journal());
+    assert_eq!(copy.st.scene, g.st.scene);
+    assert_eq!(copy.st.now, g.st.now);
+    assert_eq!(copy.st.flags, g.st.flags);
+    assert_eq!(copy.st.revealed, g.st.revealed);
+    let a: Vec<(String, i32)> = g.st.group.iter().map(|m| (m.name.clone(), m.hp)).collect();
+    let b: Vec<(String, i32)> = copy
+        .st
+        .group
+        .iter()
+        .map(|m| (m.name.clone(), m.hp))
+        .collect();
+    assert_eq!(a, b);
+}
+
+#[test]
+fn the_party_is_four_level_zero_pcs() {
+    let mut g = Game::new(scenario(), 1);
+    g.start();
+    assert_eq!(g.st.group.len(), 4);
+    assert!(g.st.group.iter().all(|m| m.level == 0 && m.hp >= 1));
+    let out = g.command("recruit brannoc").join("\n");
+    assert!(out.contains("fighting"), "the raid is on: {out}");
+}
+
+#[test]
+fn bringing_pip_home_without_the_sword() {
+    let mut g = Game::new(scenario(), 2);
+    g.start();
+    run(&mut g, TO_THE_KNOLL);
+    run(
+        &mut g,
+        &["attack goblins", "d", "n", "w", "take key", "unlock cage"],
+    );
+    for (dir, to) in [
+        ("e", "blade_hall"),
+        ("s", "antechamber"),
+        ("u", "gallows_knoll"),
+        ("s", "birch_wood"),
+        ("s", "village_green"),
+    ] {
+        for _ in 0..5 {
+            if g.st.scene == to || g.ended().is_some() {
+                break;
+            }
+            play(&mut g, dir);
+        }
+    }
+    assert_eq!(g.ended(), Some("pip_home"));
+}

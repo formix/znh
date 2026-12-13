@@ -1,0 +1,723 @@
+//! Typed scenario model (specs/scenario-format.md v0.1). Every struct denies
+//! unknown keys: a typo in a scenario is a load error, not a silent no-op.
+
+use serde::Deserialize;
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+/// A filter or list that accepts one value or several.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum OneOrMany<T> {
+    One(T),
+    Many(Vec<T>),
+}
+
+impl<T: PartialEq> OneOrMany<T> {
+    pub fn as_slice(&self) -> &[T] {
+        match self {
+            OneOrMany::One(v) => std::slice::from_ref(v),
+            OneOrMany::Many(v) => v,
+        }
+    }
+    pub fn contains(&self, x: &T) -> bool {
+        self.as_slice().contains(x)
+    }
+}
+
+/// A string, or the perception map `{light, infravision, touch}` (spec 4).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum Text {
+    Plain(String),
+    Perception(Perception),
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Perception {
+    pub light: String,
+    pub infravision: Option<String>,
+    pub touch: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sense {
+    Light,
+    Infravision,
+    Touch,
+}
+
+impl Text {
+    pub fn get(&self, sense: Sense) -> &str {
+        match self {
+            Text::Plain(s) => s,
+            Text::Perception(p) => match sense {
+                Sense::Light => &p.light,
+                Sense::Infravision => p.infravision.as_deref().unwrap_or(&p.light),
+                Sense::Touch => p
+                    .touch
+                    .as_deref()
+                    .or(p.infravision.as_deref())
+                    .unwrap_or(&p.light),
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Start {
+    pub scene: String,
+    pub time: Option<String>,
+    pub light: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Party {
+    pub pcs: Option<PcsDef>,
+    pub hirelings: Option<SlotDef>,
+    pub followers: Option<SlotDef>,
+    #[serde(default)]
+    pub capacities: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PcsDef {
+    #[serde(default = "four")]
+    pub count: u32,
+    #[serde(default)]
+    pub level: u32,
+    pub generate: Option<String>,
+}
+
+fn four() -> u32 {
+    4
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SlotDef {
+    pub max: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Pc,
+    Hireling,
+    Follower,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CharacterDef {
+    pub role: Role,
+    pub name: Option<String>,
+    pub level: Option<u32>,
+    pub class: Option<String>,
+    pub occupation: Option<String>,
+    pub race: Option<String>,
+    pub abilities: Option<BTreeMap<String, i32>>,
+    pub hp: Option<i32>,
+    #[serde(default)]
+    pub equipment: Vec<String>,
+    pub wage: Option<Value>,
+    #[serde(default)]
+    pub capacities: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CounterDef {
+    #[serde(default)]
+    pub value: i64,
+    #[serde(default)]
+    pub thresholds: Vec<i64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hidden {
+    pub find: String,
+    pub dc: i32,
+    pub passive: Option<Passive>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Passive {
+    #[serde(default)]
+    pub races: Vec<String>,
+    pub dc: i32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Branch {
+    pub text: Option<Text>,
+    #[serde(default, rename = "do")]
+    pub effects: Vec<Effect>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Interaction {
+    pub id: Option<String>,
+    pub verbs: Vec<String>,
+    pub with: Option<String>,
+    #[serde(rename = "if")]
+    pub cond: Option<Condition>,
+    pub minutes: Option<u32>,
+    pub text: Option<Text>,
+    #[serde(default, rename = "do")]
+    pub effects: Vec<Effect>,
+    #[serde(rename = "else")]
+    pub otherwise: Option<Branch>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ObjectDef {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub nouns: Vec<String>,
+    #[serde(default)]
+    pub adjectives: Vec<String>,
+    pub material: Option<String>,
+    #[serde(default)]
+    pub portable: bool,
+    pub hidden: Option<Hidden>,
+    #[serde(default)]
+    pub rules: BTreeMap<String, Value>,
+    #[serde(default)]
+    pub state: BTreeMap<String, Value>,
+    pub description: Option<Text>,
+    #[serde(default)]
+    pub interactions: Vec<Interaction>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SceneState {
+    pub description: Option<Text>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Placement {
+    pub encounter: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scene {
+    pub id: String,
+    pub name: String,
+    pub area: Option<String>,
+    #[serde(default)]
+    pub lit: bool,
+    #[serde(default)]
+    pub safe: bool,
+    pub random: Option<String>,
+    pub front_rank: Option<u32>,
+    pub first_visit: Option<Text>,
+    pub description: Option<Text>,
+    #[serde(default)]
+    pub states: BTreeMap<String, SceneState>,
+    #[serde(default)]
+    pub objects: Vec<ObjectDef>,
+    #[serde(default)]
+    pub encounters: Vec<Placement>,
+    #[serde(default)]
+    pub triggers: Vec<Trigger>,
+    #[serde(default)]
+    pub morale_modifiers: BTreeMap<String, i32>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct End {
+    pub direction: Option<String>,
+    #[serde(default)]
+    pub words: Vec<String>,
+    pub description: Option<Text>,
+}
+
+fn ten() -> u32 {
+    10
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Transition {
+    pub id: String,
+    pub from: String,
+    pub to: String,
+    #[serde(default = "ten")]
+    pub minutes: u32,
+    #[serde(default)]
+    pub one_way: bool,
+    pub barrier: Option<String>,
+    pub hidden: Option<Hidden>,
+    pub requires: Option<Condition>,
+    #[serde(default)]
+    pub ends: BTreeMap<String, End>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Attack {
+    pub name: String,
+    #[serde(default)]
+    pub bonus: i32,
+    pub damage: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Saves {
+    #[serde(default)]
+    pub fort: i32,
+    #[serde(default, rename = "ref")]
+    pub reflex: i32,
+    #[serde(default)]
+    pub will: i32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Creature {
+    pub name: String,
+    pub hd: Option<String>,
+    pub hp: Option<i32>,
+    pub init: Option<i32>,
+    pub ac: i32,
+    #[serde(default)]
+    pub attacks: Vec<Attack>,
+    pub attack: Option<i32>,
+    pub damage: Option<String>,
+    #[serde(default)]
+    pub action_dice: Vec<String>,
+    pub speed: Option<u32>,
+    pub saves: Option<Saves>,
+    pub morale: Option<i32>,
+    pub morale_fail: Option<String>,
+    pub alignment: Option<String>,
+    #[serde(default)]
+    pub sees_in_dark: bool,
+    #[serde(default)]
+    pub specials: Vec<String>,
+    #[serde(default)]
+    pub kinds: Vec<String>,
+    #[serde(default)]
+    pub loot: Vec<ObjectDef>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemberDef {
+    pub creature: String,
+    #[serde(default)]
+    pub chief: bool,
+    pub name: Option<String>,
+    pub count: Option<u32>,
+}
+
+fn hostile() -> String {
+    "hostile".into()
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EncounterDef {
+    pub name: String,
+    #[serde(default = "hostile")]
+    pub attitude: String,
+    #[serde(default)]
+    pub targets_followers: bool,
+    pub members: Vec<MemberDef>,
+    pub description: Option<Text>,
+    #[serde(default)]
+    pub morale_modifiers: BTreeMap<String, i32>,
+}
+
+fn one() -> u32 {
+    1
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RandomEntry {
+    pub id: String,
+    #[serde(default = "one")]
+    pub weight: u32,
+    pub limit: Option<u32>,
+    pub encounter: Option<String>,
+    pub text: Option<Text>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RandomTable {
+    pub level: Option<u32>,
+    /// Chance per exploration turn. **[A]** default 1 in 6, as in old-school play.
+    pub chance: Option<f64>,
+    pub table: Vec<RandomEntry>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Topic {
+    pub text: Option<Text>,
+    #[serde(default, rename = "do")]
+    pub effects: Vec<Effect>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Recruit {
+    #[serde(rename = "as")]
+    pub role: Role,
+    #[serde(rename = "if")]
+    pub cond: Option<Condition>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Npc {
+    pub id: String,
+    pub character: Option<String>,
+    pub encounter: Option<String>,
+    pub scene: Option<String>,
+    #[serde(default)]
+    pub topics: BTreeMap<String, Topic>,
+    pub recruit: Option<Recruit>,
+}
+
+// ---------------------------------------------------------------------------
+// Triggers, conditions and effects (spec 6)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum EventKind {
+    Enter,
+    Leave,
+    Turn,
+    Round,
+    Take,
+    Drop,
+    Use,
+    Talk,
+    Flag,
+    Counter,
+    Time,
+    CombatStart,
+    CombatEnd,
+    HpZero,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Victory,
+    EncounterFled,
+    EncounterSurrendered,
+    Pacified,
+    GroupFled,
+    GroupSurrendered,
+    PartyDown,
+    GroupDown,
+}
+
+impl Outcome {
+    pub fn name(self) -> &'static str {
+        match self {
+            Outcome::Victory => "victory",
+            Outcome::EncounterFled => "encounter_fled",
+            Outcome::EncounterSurrendered => "encounter_surrendered",
+            Outcome::Pacified => "pacified",
+            Outcome::GroupFled => "group_fled",
+            Outcome::GroupSurrendered => "group_surrendered",
+            Outcome::PartyDown => "party_down",
+            Outcome::GroupDown => "group_down",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum Rearm {
+    Word(String),
+    Rounds { rounds: u32 },
+    Minutes { minutes: u32 },
+    Manual { manual: ManualStep },
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ManualStep {
+    pub per_turn: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Trigger {
+    /// Given at load time when the author leaves it out.
+    #[serde(default)]
+    pub id: String,
+    pub on: EventKind,
+    pub scene: Option<OneOrMany<String>>,
+    pub via: Option<OneOrMany<String>>,
+    pub object: Option<OneOrMany<String>>,
+    pub encounter: Option<OneOrMany<String>>,
+    pub outcome: Option<OneOrMany<Outcome>>,
+    pub topic: Option<OneOrMany<String>>,
+    pub interaction: Option<OneOrMany<String>>,
+    pub name: Option<OneOrMany<String>>,
+    pub who: Option<Who>,
+    pub at: Option<String>,
+    pub after: Option<u32>,
+    pub every: Option<u32>,
+    pub until: Option<Condition>,
+    pub triggered_by: Option<Who>,
+    #[serde(rename = "if")]
+    pub cond: Option<Condition>,
+    #[serde(default)]
+    pub once: bool,
+    pub rearm: Option<Rearm>,
+    pub text: Option<Text>,
+    #[serde(default, rename = "do")]
+    pub effects: Vec<Effect>,
+    #[serde(rename = "else")]
+    pub otherwise: Option<Branch>,
+    #[serde(default)]
+    pub ending: bool,
+}
+
+/// Who selector (spec 6.6).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum Who {
+    Word(String),
+    Filter(WhoFilter),
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WhoFilter {
+    pub first: Option<usize>,
+    #[serde(default)]
+    pub traits: Vec<String>,
+    #[serde(default)]
+    pub not_traits: Vec<String>,
+    #[serde(default)]
+    pub races: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cmp {
+    pub eq: Option<i64>,
+    pub gte: Option<i64>,
+    pub gt: Option<i64>,
+    pub lte: Option<i64>,
+    pub lt: Option<i64>,
+}
+
+impl Cmp {
+    pub fn test(&self, v: i64) -> bool {
+        self.eq.is_none_or(|x| v == x)
+            && self.gte.is_none_or(|x| v >= x)
+            && self.gt.is_none_or(|x| v > x)
+            && self.lte.is_none_or(|x| v <= x)
+            && self.lt.is_none_or(|x| v < x)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Check {
+    pub ability: String,
+    pub dc: i32,
+    pub who: Option<Who>,
+}
+
+/// Conditions (spec 6.3). Several keys in one map mean AND.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Condition {
+    pub flag: Option<String>,
+    pub counter: Option<BTreeMap<String, Cmp>>,
+    pub state: Option<BTreeMap<String, Value>>,
+    pub has_item: Option<String>,
+    pub in_scene: Option<OneOrMany<String>>,
+    pub in_area: Option<OneOrMany<String>>,
+    pub visited: Option<String>,
+    pub light: Option<String>,
+    pub mode: Option<String>,
+    pub capacity: Option<String>,
+    pub party_size: Option<Cmp>,
+    pub encounter_defeated: Option<String>,
+    pub chance: Option<f64>,
+    pub check: Option<Check>,
+    pub all: Option<Vec<Condition>>,
+    pub any: Option<Vec<Condition>>,
+    pub not: Option<Box<Condition>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SaveCheck {
+    pub ability: String,
+    pub dc: i32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DamageSpec {
+    pub who: Option<Who>,
+    pub dice: String,
+    pub check: Option<SaveCheck>,
+    pub followers: Option<f64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HealSpec {
+    pub who: Option<Who>,
+    pub dice: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionSpec {
+    pub who: Option<Who>,
+    pub name: String,
+    pub minutes: Option<u32>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MoveItem {
+    pub object: String,
+    /// A scene id, `here` or `group`.
+    pub to: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StartCombat {
+    pub encounters: Vec<String>,
+    pub surprise: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MoveEncounter {
+    pub encounter: String,
+    pub to: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetAttitude {
+    pub encounter: String,
+    pub attitude: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Schedule {
+    pub after: Option<u32>,
+    pub every: Option<u32>,
+    pub until: Option<Condition>,
+    #[serde(rename = "do")]
+    pub effects: Vec<Effect>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MoraleSpec {
+    pub npc: String,
+    pub add: i32,
+}
+
+/// Effects (spec 6.4), written as one-key maps: `- set_flag: raid_over`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)]
+pub enum Effect {
+    Message(Text),
+    SetFlag(String),
+    ClearFlag(String),
+    Add(BTreeMap<String, i64>),
+    SetState(BTreeMap<String, Value>),
+    SetDescription(BTreeMap<String, Text>),
+    SetSceneState(BTreeMap<String, String>),
+    Reveal(String),
+    Hide(String),
+    Spawn(String),
+    Remove(String),
+    MoveItem(MoveItem),
+    GiveItem(String),
+    Damage(DamageSpec),
+    Heal(HealSpec),
+    Condition(ConditionSpec),
+    Douse(bool),
+    Soak(bool),
+    Loud(bool),
+    MoveParty(String),
+    Advance(u32),
+    StartCombat(StartCombat),
+    MoveEncounter(MoveEncounter),
+    SetAttitude(SetAttitude),
+    Recruit(String),
+    Dismiss(String),
+    Schedule(Schedule),
+    Rearm(String),
+    Disable(String),
+    Morale(MoraleSpec),
+    End(String),
+}
+
+/// One YAML file of a scenario; the loader merges them (spec 2).
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScenarioFile {
+    pub id: Option<String>,
+    pub title: Option<String>,
+    pub version: Option<Value>,
+    pub start: Option<Start>,
+    pub party: Option<Party>,
+    #[serde(default)]
+    pub characters: BTreeMap<String, CharacterDef>,
+    #[serde(default)]
+    pub flags: BTreeMap<String, bool>,
+    #[serde(default)]
+    pub counters: BTreeMap<String, CounterDef>,
+    #[serde(default)]
+    pub vocabulary: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub scenes: Vec<Scene>,
+    #[serde(default)]
+    pub transitions: Vec<Transition>,
+    #[serde(default)]
+    pub objects: Vec<ObjectDef>,
+    #[serde(default)]
+    pub creatures: BTreeMap<String, Creature>,
+    #[serde(default)]
+    pub encounters: BTreeMap<String, EncounterDef>,
+    #[serde(default)]
+    pub npcs: Vec<Npc>,
+    #[serde(default)]
+    pub random_tables: BTreeMap<String, RandomTable>,
+    #[serde(default)]
+    pub triggers: Vec<Trigger>,
+    #[serde(default)]
+    pub endings: Vec<Trigger>,
+}
