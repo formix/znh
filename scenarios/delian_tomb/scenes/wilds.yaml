@@ -119,7 +119,54 @@ scenes:
               Three goblins squat at the fire by the doorway, spears across
               their knees. They haven't seen you yet.
 
+  - id: barrow_slopes
+    name: Barrow Slopes
+    area: tomb_exterior
+    lit: false
+    random: default
+    first_visit: >-
+      Behind the crown of the knoll, out of sight of the doorway, the hill
+      falls away into a tangle of thorn and dead scrub.
+    description:
+      light: >-
+        The back of the barrow hill: hawthorn, brambles gone grey and dry,
+        drifts of dead leaves and the bleached limbs of a fallen birch. The
+        hilltop and the tomb door are back up the slope, west.
+      infravision: >-
+        Cold, tangled shapes of scrub and fallen branches on a slope. The
+        hilltop is west.
+      touch: >-
+        Thorns snag your sleeves. Underfoot, dry leaves and brittle sticks
+        crack. The slope rises to the west.
+    objects:
+      - id: slope_deadwood
+        name: dead scrub
+        nouns: [wood, deadwood, deadfall, branches, sticks, twigs, brambles, leaves, scrub, brush, tinder, kindling, birch]
+        adjectives: [dead, dry, fallen, grey]
+        description: >-
+          Dry brambles, dead leaves and the brittle limbs of a fallen birch.
+          It would burn well.
+        interactions:
+          - verbs: [gather, collect, take, pick, bundle, get]
+            if: {not: {has_item: kindling}}
+            minutes: 10
+            text: >-
+              You break off brittle birch limbs, drag out dead brambles and
+              pack the gaps with dry leaves, then tie it all into a fat bundle.
+            do: [{give_item: kindling}]
+            else:
+              text: You already carry a bundle of kindling.
+
 transitions:
+  - id: knoll_slopes
+    from: gallows_knoll
+    to: barrow_slopes
+    minutes: 10
+    hidden: true                 # revealed once the group has entered the tomb
+    ends:
+      gallows_knoll: {direction: east, words: [slope, slopes, scrub, thorn, back], description: "East, round the back of the hill, scrub and thorn."}
+      barrow_slopes: {direction: west, words: [hilltop, knoll, crown, tomb, door], description: "West, back up to the hilltop and the tomb door."}
+
   - id: wood_knoll
     from: birch_wood
     to: gallows_knoll

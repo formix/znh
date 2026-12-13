@@ -21,6 +21,10 @@ flowchart TD
         WOOD <-->|north, 30 min| KNOLL
     end
 
+    subgraph EXT[Tomb exterior: opens once the group has entered the tomb]
+        SLOPES["Barrow Slopes<br/>random encounters<br/>gather kindling"]
+    end
+
     subgraph ACT3[Act 3: The tomb]
         HALL["Hall of Offerings<br/>combat: warband (5 goblins)<br/>brazier offering"]
         PASS["Narrow Passage<br/>trap: scything blade"]
@@ -33,11 +37,13 @@ flowchart TD
 
     GREEN -->|"north, 60 min<br/>after the raid"| WOOD
     KNOLL -->|"down the stair<br/>patrol beaten or snuck past"| HALL
+    KNOLL <-->|"east, 10 min<br/>after entering the Hall"| SLOPES
 
     KNOLL -.->|"patrol not defeated"| AMBUSH[/"move_encounter: patrol joins<br/>the boss fight from behind"/]
     AMBUSH -.-> WATCH
 
-    WOOD -.->|"kindling"| FIRE[/"Brazier lit: hall lit,<br/>oath carving revealed, read oath"/]
+    WOOD -.->|"kindling"| FIRE
+    SLOPES -.->|"kindling"| FIRE[/"Brazier lit: hall lit,<br/>oath carving revealed, read oath"/]
     FIRE -.-> HALL
     FIRE -.->|"knows the oath"| WATCH
 

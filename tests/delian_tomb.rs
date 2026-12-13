@@ -54,7 +54,7 @@ const TO_THE_KNOLL: &[&str] = &[
 fn loads_and_validates() {
     let sc = scenario();
     assert_eq!(sc.id, "delian_tomb");
-    assert_eq!(sc.scenes.len(), 8);
+    assert_eq!(sc.scenes.len(), 9);
     assert_eq!(sc.endings.len(), 4);
     // `on:` stayed a string key (YAML 1.2) for every trigger.
     assert!(sc.triggers.iter().all(|t| !t.id.is_empty()));
@@ -353,5 +353,54 @@ fn the_dead_wood_gives_one_bundle_at_a_time() {
         g.command("gather leaves")
             .join("\n")
             .contains("already carry")
+    );
+}
+
+#[test]
+fn the_barrow_slopes_open_after_the_first_tomb_room_and_give_kindling() {
+    let mut g = Game::new(scenario(), 4);
+    g.start();
+    // Skip the wood's kindling this time.
+    run(&mut g, &TO_THE_KNOLL[..TO_THE_KNOLL.len() - 2]);
+    play(&mut g, "n");
+    assert_eq!(g.st.scene, "gallows_knoll");
+    play(&mut g, "attack goblins");
+    // Not before the group has been inside.
+    let look = g.command("look").join("\n");
+    assert!(!look.contains("scrub and thorn"), "{look}");
+    g.command("e");
+    assert_eq!(g.st.scene, "gallows_knoll");
+    play(&mut g, "d");
+    assert_eq!(g.st.scene, "antechamber");
+    assert!(
+        g.command("light brazier")
+            .join("\n")
+            .contains("nothing in the bowl")
+    );
+    for (dir, to) in [("u", "gallows_knoll"), ("e", "barrow_slopes")] {
+        for _ in 0..5 {
+            if g.st.scene == to {
+                break;
+            }
+            play(&mut g, dir);
+        }
+        assert_eq!(g.st.scene, to);
+    }
+    let out = g.command("gather brambles").join("\n");
+    assert!(out.contains("fat bundle"), "{out}");
+    for (dir, to) in [("w", "gallows_knoll"), ("d", "antechamber")] {
+        for _ in 0..5 {
+            if g.st.scene == to {
+                break;
+            }
+            play(&mut g, dir);
+        }
+        assert_eq!(g.st.scene, to);
+    }
+    g.command("put kindling in brazier");
+    assert!(
+        g.command("light brazier")
+            .join("\n")
+            .contains("leap out of the shadow")
     );
 }

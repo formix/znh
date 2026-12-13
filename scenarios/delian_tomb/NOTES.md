@@ -29,7 +29,10 @@ decide whether the dead rise when the sword is taken.
    shadows until the brazier burns: `put kindling in brazier`, then `light
    brazier` from a burning torch. The fire lights the hall (scene state
    `firelit`) and reveals the carving; then `read oath`, optionally `offer coin`.
-   Without kindling there is no oath, so the slab needs `pick lock`.
+   Forgot the kindling? Once the group has entered the hall, the Barrow
+   Slopes open east of the knoll (area `tomb_exterior`, 10 min each way,
+   random encounters): `gather brambles` there. Without kindling there is no
+   oath, so the slab needs `pick lock`.
 5. Passage: `search floor` finds the plate, `jam plate` disables it;
    otherwise the blade hits the first two in marching order on the way to
    the statue (Agility 12, 1d8). Halflings don't set it off; it passes over
