@@ -16,13 +16,13 @@ flowchart TD
     end
 
     subgraph ACT2[Act 2: The night trail]
-        WOOD["Birch Wood<br/>random encounters<br/>tracker or INT 10, else +60 min"]
+        WOOD["Birch Wood<br/>random encounters<br/>tracker or INT 10, else +60 min<br/>gather kindling"]
         KNOLL["Gallows Knoll<br/>goblin patrol at the fire<br/>(returns every 4 h if it fled)"]
         WOOD <-->|north, 30 min| KNOLL
     end
 
     subgraph ACT3[Act 3: The tomb]
-        HALL["Hall of Offerings<br/>combat: warband (5 goblins)<br/>read oath, brazier offering"]
+        HALL["Hall of Offerings<br/>combat: warband (5 goblins)<br/>brazier offering"]
         PASS["Narrow Passage<br/>trap: scything blade"]
         WATCH["Chamber of the Watcher<br/>boss: Grusk the bugbear<br/>free Pip from the cage"]
         VAULT["Tomb of the Delian Knights<br/>dark steel sword<br/>optional: 4 Delian dead"]
@@ -36,6 +36,10 @@ flowchart TD
 
     KNOLL -.->|"patrol not defeated"| AMBUSH[/"move_encounter: patrol joins<br/>the boss fight from behind"/]
     AMBUSH -.-> WATCH
+
+    WOOD -.->|"kindling"| FIRE[/"Brazier lit: hall lit,<br/>oath carving revealed, read oath"/]
+    FIRE -.-> HALL
+    FIRE -.->|"knows the oath"| WATCH
 
     WATCH -.->|"oath sworn"| PEACE[/"Dead salute, no fight"/]
     WATCH -.->|"lock picked"| RISE[/"Dead rise when disturbed"/]

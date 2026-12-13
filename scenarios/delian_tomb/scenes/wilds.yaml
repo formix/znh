@@ -10,9 +10,27 @@ scenes:
       goblin laughs and is hushed.
     description: >-
       White birches in the dark, their bark catching any light like bone.
-      The ground is soft and churned. North, the trees thin and the land
-      climbs toward a bald hill.
+      The ground is soft and churned, and thick with brambles, dead leaves
+      and fallen wood. North, the trees thin and the land climbs toward a
+      bald hill.
     objects:
+      - id: deadfall
+        name: dead wood
+        nouns: [wood, deadwood, deadfall, branches, sticks, twigs, brambles, leaves, brush, tinder, kindling]
+        adjectives: [dead, dry, fallen, birch]
+        description: >-
+          Fallen birch limbs, dead brambles and drifts of dry leaves. It would
+          burn well.
+        interactions:
+          - verbs: [gather, collect, take, pick, bundle, get]
+            if: {not: {has_item: kindling}}
+            minutes: 10
+            text: >-
+              You snap dead branches to length, tear out dry brambles and stuff
+              the gaps with dead leaves, then tie it all into a fat bundle.
+            do: [{give_item: kindling}]
+            else:
+              text: You already carry a bundle of kindling.
       - id: goblin_tracks
         name: goblin tracks
         nouns: [tracks, prints, trail, footprints]
@@ -119,3 +137,12 @@ transitions:
       gallows_knoll: {direction: down, words: [stair, stairs, doorway, tomb], description: "Worn steps lead down into the hill."}
       antechamber:   {direction: up,   words: [stair, stairs, out], description: "The stair climbs to the night air."}
 
+objects:
+  - id: kindling
+    name: bundle of kindling
+    nouns: [kindling, bundle, tinder, wood, firewood, fuel]
+    adjectives: [dry, dead]
+    portable: true
+    description: >-
+      Dead birch branches, dry brambles and leaves, tied in a bundle. It
+      would catch from a single spark.

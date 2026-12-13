@@ -312,8 +312,15 @@ impl Game {
     }
 
     fn scene_lit(&self) -> bool {
-        self.sc.scene(&self.st.scene).map(|s| s.lit).unwrap_or(true)
-            || (self.st.light_on && self.has_light_source())
+        let scene_lit = self.sc.scene(&self.st.scene).map(|s| {
+            self.st
+                .scene_states
+                .get(&s.id)
+                .and_then(|state| s.states.get(state))
+                .and_then(|st| st.lit)
+                .unwrap_or(s.lit)
+        });
+        scene_lit.unwrap_or(true) || (self.st.light_on && self.has_light_source())
     }
 
     fn sense(&self) -> Sense {

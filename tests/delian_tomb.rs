@@ -46,6 +46,7 @@ const TO_THE_KNOLL: &[&str] = &[
     "e",
     "n",
     "search tracks",
+    "gather dead wood",
     "n",
 ];
 
@@ -70,6 +71,8 @@ fn walkthrough_reaches_the_best_ending_for_many_seeds() {
             &[
                 "attack goblins",
                 "d",
+                "put kindling in brazier",
+                "light brazier",
                 "read the oath",
                 "offer coin",
                 "n",
@@ -141,7 +144,10 @@ fn interaction_verbs_resolve_without_a_matching_noun() {
     let mut g = Game::new(scenario(), 5);
     g.start();
     run(&mut g, TO_THE_KNOLL);
-    run(&mut g, &["attack goblins", "d"]);
+    run(
+        &mut g,
+        &["attack goblins", "d", "fill brazier", "light the brazier"],
+    );
     assert!(!g.st.flag("knows_oath"));
     // `examine` is not `read`: looking does not memorise the oath.
     let x = g.command("examine inscription").join("\n");
@@ -280,4 +286,72 @@ fn bringing_pip_home_without_the_sword() {
         }
     }
     assert_eq!(g.ended(), Some("pip_home"));
+}
+
+#[test]
+fn the_oath_carving_shows_only_once_the_brazier_burns() {
+    let mut g = Game::new(scenario(), 7);
+    g.start();
+    run(&mut g, TO_THE_KNOLL);
+    assert!(g.command("inventory").join("\n").contains("kindling"));
+    run(&mut g, &["attack goblins", "d"]);
+    assert_eq!(g.st.scene, "antechamber");
+    let look = g.command("look").join("\n");
+    assert!(!look.contains("long inscription"), "{look}");
+    // Hidden, and no search finds it.
+    assert!(g.command("read the oath").join("\n").contains("don't see"));
+    g.command("search");
+    g.command("search brazier");
+    assert!(
+        g.command("examine inscription")
+            .join("\n")
+            .contains("don't see")
+    );
+    // An unknown noun is an offering, not fuel.
+    let out = g.command("put coin in brazier").join("\n");
+    assert!(out.contains("place your offering"), "{out}");
+    assert!(g.st.flag("made_offering"));
+    // No fuel yet.
+    let out = g.command("light brazier").join("\n");
+    assert!(out.contains("nothing in the bowl to burn"), "{out}");
+    // Fuel it, but with no flame.
+    g.command("douse torch");
+    let out = g.command("put kindling in brazier").join("\n");
+    assert!(out.contains("heap the dry branches"), "{out}");
+    let out = g.command("light brazier").join("\n");
+    assert!(out.contains("no flame"), "{out}");
+    assert!(g.command("read oath").join("\n").contains("don't see"));
+    // Light a torch, then the brazier: the hall is lit and the oath shows.
+    g.command("light torch");
+    let out = g.command("light brazier").join("\n");
+    assert!(out.contains("leap out of the shadow"), "{out}");
+    g.command("douse torch");
+    let look = g.command("look").join("\n");
+    assert!(look.contains("long inscription"), "{look}");
+    assert!(
+        look.contains("Firelight"),
+        "lit by the brazier, not a torch: {look}"
+    );
+    g.command("read the oath");
+    assert!(g.st.flag("knows_oath"));
+    assert!(
+        g.command("light brazier")
+            .join("\n")
+            .contains("already burning")
+    );
+}
+
+#[test]
+fn the_dead_wood_gives_one_bundle_at_a_time() {
+    let mut g = Game::new(scenario(), 2);
+    g.start();
+    run(&mut g, &TO_THE_KNOLL[..TO_THE_KNOLL.len() - 2]);
+    assert_eq!(g.st.scene, "birch_wood");
+    let out = g.command("collect brambles").join("\n");
+    assert!(out.contains("fat bundle"), "{out}");
+    assert!(
+        g.command("gather leaves")
+            .join("\n")
+            .contains("already carry")
+    );
 }

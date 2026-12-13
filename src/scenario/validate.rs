@@ -206,8 +206,8 @@ impl V<'_> {
             if let Some(b) = &t.barrier {
                 self.object(b, &at);
             }
-            if let Some(h) = &t.hidden {
-                self.object(&h.find, &at);
+            if let Some(f) = t.hidden.as_ref().and_then(|h| h.find.as_ref()) {
+                self.object(f, &at);
             }
             if let Some(c) = &t.requires {
                 self.condition(c, &at);
@@ -251,8 +251,8 @@ impl V<'_> {
 
     fn object_def(&mut self, o: &ObjectDef, at: &str) {
         let at = format!("{at}, object {}", o.id);
-        if let Some(h) = &o.hidden {
-            self.object(&h.find, &at);
+        if let Some(f) = o.hidden.as_ref().and_then(|h| h.find.as_ref()) {
+            self.object(f, &at);
         }
         for r in o.rules.keys() {
             if !KNOWN_RULES.contains(&r.as_str()) {
