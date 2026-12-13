@@ -36,6 +36,8 @@ pub const ATTITUDES: &[&str] = &[
     "neutral",
     "friendly",
 ];
+/// DCC alignments (spec 7.5), matched without case.
+pub const ALIGNMENTS: &[&str] = &["lawful", "neutral", "chaotic"];
 const WHO_WORDS: &[&str] = &["each", "all", "leader", "best", "random", "pcs"];
 
 struct V<'a> {
@@ -87,6 +89,13 @@ impl V<'_> {
             self.err(format!("{at}: {e}"));
         }
     }
+    fn alignment(&mut self, a: &str, at: &str) {
+        if !ALIGNMENTS.contains(&a.to_lowercase().as_str()) {
+            self.err(format!(
+                "{at}: unknown alignment `{a}` (lawful, neutral or chaotic)"
+            ));
+        }
+    }
     fn ability(&mut self, a: &str, at: &str) {
         if ability_name(a).is_none() {
             self.err(format!("{at}: unknown ability `{a}`"));
@@ -129,6 +138,9 @@ impl V<'_> {
                 if !is_known_capacity(sc, cap) {
                     self.err(format!("characters.{id}: unknown capacity `{cap}`"));
                 }
+            }
+            if let Some(a) = &c.alignment {
+                self.alignment(a, &format!("characters.{id}"));
             }
         }
         for (cid, c) in &sc.creatures {
@@ -259,6 +271,9 @@ impl V<'_> {
                 self.err(format!("{at}: unknown rule `{r}`"));
             }
         }
+        if let Some(sw) = &o.sword {
+            self.sword(o, sw, &at);
+        }
         for i in &o.interactions {
             let iat = format!(
                 "{at}, interaction {}",
@@ -279,6 +294,43 @@ impl V<'_> {
             if let Some(b) = &i.otherwise {
                 self.effects(&b.effects, &iat);
             }
+        }
+    }
+
+    /// Spec 7.5: an intelligent magic sword.
+    fn sword(&mut self, o: &ObjectDef, s: &SwordDef, at: &str) {
+        let at = format!("{at}, sword");
+        if !o.rules.contains_key("weapon") {
+            self.err(format!("{at}: a sword needs `rules: {{weapon: ...}}`"));
+        }
+        self.alignment(&s.alignment, &at);
+        if !(1..=20).contains(&s.intelligence) {
+            self.err(format!(
+                "{at}: intelligence {} is not 1 to 20",
+                s.intelligence
+            ));
+        }
+        for b in &s.banes {
+            if b.kinds.is_empty() && b.alignment.is_none() {
+                self.err(format!("{at}: a bane needs `kinds` or `alignment`"));
+            }
+            if let Some(a) = &b.alignment {
+                self.alignment(a, &at);
+            }
+            if let Some(d) = &b.damage {
+                self.dice(d, &at);
+            }
+        }
+        if let Some(a) = s
+            .purpose
+            .as_ref()
+            .and_then(|p| p.against.as_ref())
+            .and_then(|f| f.alignment.as_ref())
+        {
+            self.alignment(a, &at);
+        }
+        if let Some(d) = s.misaligned.as_ref().and_then(|m| m.damage.as_ref()) {
+            self.dice(d, &at);
         }
     }
 
@@ -532,6 +584,19 @@ impl V<'_> {
             Effect::Ability(a) => {
                 self.ability(&a.name, at);
                 self.who(&a.who, at);
+            }
+            Effect::SwordSays(w) => {
+                if self
+                    .sc
+                    .objects
+                    .get(&w.object)
+                    .is_none_or(|o| o.sword.is_none())
+                {
+                    self.err(format!(
+                        "{at}: `{}` is not an object with `sword`",
+                        w.object
+                    ));
+                }
             }
             Effect::Schedule(s) => {
                 if s.after.is_none() && s.every.is_none() {

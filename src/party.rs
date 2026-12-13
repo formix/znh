@@ -36,6 +36,8 @@ pub struct Member {
     pub morale_bonus: i32,
     /// Coins carried, in copper (spec 7.4).
     pub money: i64,
+    /// Lawful, Neutral or Chaotic (DCC).
+    pub alignment: String,
 }
 
 impl Member {
@@ -108,6 +110,7 @@ pub fn generate_pc(rng: &mut Rng, index: usize, taken: &[String]) -> Member {
     } else {
         (*rng.pick(&pool)).clone()
     };
+    let alignment = rng.pick(&t.alignments).clone();
     Member {
         id: format!("pc{}", index + 1),
         name,
@@ -127,6 +130,7 @@ pub fn generate_pc(rng: &mut Rng, index: usize, taken: &[String]) -> Member {
         morale_bonus: 0,
         // DCC: a level-0 character starts with 5d12 copper.
         money: (0..5).map(|_| rng.die(12) as i64).sum(),
+        alignment,
     }
 }
 
@@ -154,6 +158,10 @@ pub fn from_character(rng: &mut Rng, id: &str, def: &CharacterDef, role: Role) -
         None => ((0..level).map(|_| rng.die(8)).sum::<i32>() + sta).max(1),
     };
     let name = def.name.clone().unwrap_or_else(|| capitalize(id));
+    let alignment = match &def.alignment {
+        Some(a) => capitalize(&a.to_lowercase()),
+        None => rng.pick(&tables().alignments).clone(),
+    };
     Member {
         id: id.to_string(),
         name,
@@ -172,6 +180,7 @@ pub fn from_character(rng: &mut Rng, id: &str, def: &CharacterDef, role: Role) -
         conditions: vec![],
         morale_bonus: 0,
         money: def.money.as_ref().and_then(|m| m.cp()).unwrap_or(0),
+        alignment,
     }
 }
 
