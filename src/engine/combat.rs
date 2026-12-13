@@ -305,6 +305,17 @@ impl Game {
             .clone()
             .unwrap_or_else(|| sc.start.scene.clone());
         for id in bolted {
+            if let Some(i) = self.st.group.iter().position(|m| m.id == id) {
+                let things: Vec<String> = self
+                    .objects_of(i)
+                    .iter()
+                    .map(|o| self.sc.objects[o].name.clone())
+                    .collect();
+                if !things.is_empty() {
+                    let name = self.st.group[i].name.clone();
+                    self.say(format!("{name} runs off with: {}.", things.join(", ")));
+                }
+            }
             self.st.group.retain(|m| m.id != id);
             if self.st.npc_scene.contains_key(&id) {
                 self.st.npc_scene.insert(id, Some(refuge.clone()));
@@ -339,6 +350,7 @@ impl Game {
             .iter()
             .position(|m| m.id == npc_id && m.role != Role::Pc)
         {
+            self.hand_back(pos);
             let m = self.st.group.remove(pos);
             self.say(format!("{} leaves the group.", m.name));
             self.st

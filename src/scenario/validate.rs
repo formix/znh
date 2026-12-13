@@ -434,7 +434,19 @@ impl V<'_> {
                     ));
                 }
             }
-            Effect::Spawn(id) | Effect::Remove(id) | Effect::GiveItem(id) => self.object(id, at),
+            Effect::Spawn(id) | Effect::Remove(id) => self.object(id, at),
+            Effect::GiveItem(g) => {
+                self.object(g.object(), at);
+                if let Some(to) = g.to()
+                    && !is_known_capacity(self.sc, to)
+                    && self.sc.npc(to).is_none()
+                    && !(to.starts_with("pc") && to[2..].parse::<u32>().is_ok())
+                {
+                    self.err(format!(
+                        "{at}: give_item `to: {to}` is neither a member id nor a capacity"
+                    ));
+                }
+            }
             Effect::MoveItem(m) => {
                 self.object(&m.object, at);
                 if m.to != "here" && m.to != "group" {
@@ -507,6 +519,15 @@ impl V<'_> {
 
 /// Base capacities (spec 7) plus the scenario's own.
 pub const BASE_CAPACITIES: &[&str] = &["torchbearer", "porter", "tracker", "climbing"];
+
+/// Item tags a base capacity lets a follower hold (spec 7.2). A porter holds
+/// anything.
+pub fn base_holds(cap: &str) -> &'static [&'static str] {
+    match cap {
+        "torchbearer" => &["light"],
+        _ => &[],
+    }
+}
 
 fn is_known_capacity(sc: &Scenario, cap: &str) -> bool {
     BASE_CAPACITIES.contains(&cap) || sc.party.capacities.contains_key(cap)

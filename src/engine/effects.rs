@@ -207,12 +207,6 @@ impl Game {
         }
     }
 
-    pub(super) fn give_to_group(&mut self, obj: &str) {
-        self.st.object_loc.insert(obj.to_string(), Loc::Group);
-        self.st.revealed.insert(obj.to_string());
-        self.st.concealed.remove(obj);
-    }
-
     fn run_effect(&mut self, e: &Effect) {
         let sc = self.sc.clone();
         match e {
@@ -281,17 +275,16 @@ impl Game {
             }
             Effect::MoveItem(m) => {
                 let loc = match m.to.as_str() {
-                    "group" => Loc::Group,
+                    "group" => {
+                        self.give_item(&m.object, None);
+                        return;
+                    }
                     "here" => Loc::Scene(self.st.scene.clone()),
                     s => Loc::Scene(s.to_string()),
                 };
                 self.st.object_loc.insert(m.object.clone(), loc);
             }
-            Effect::GiveItem(id) => {
-                self.give_to_group(id);
-                let name = sc.objects[id].name.clone();
-                self.say(format!("(You now have: {name}.)"));
-            }
+            Effect::GiveItem(g) => self.give_item(g.object(), g.to()),
             Effect::Damage(d) => self.damage(d),
             Effect::Heal(h) => {
                 let who = h.who.clone().unwrap_or(Who::Word("each".into()));

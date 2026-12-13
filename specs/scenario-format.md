@@ -137,6 +137,8 @@ time.
   adjectives: [rusty, iron]
   material: iron
   portable: true
+  slots: 0                         # carry slots (7.2): 1 if left out, 0 tiny, 2+ bulky
+  tags: [key]                      # item kinds a follower's capacity may hold (7.2)
   hidden: {find: altar, dc: 10}    # revealed by searching the altar
                                    # `hidden: true`: no search finds it; only a `reveal` effect
   rules: {key: true}               # named engine rules, as in dcc_judge
@@ -256,8 +258,12 @@ characters:
 ```
 
 A hireling is a full DCC character; any value left out is generated from
-occupation, race and level, as for a random PC. A follower needs only an
-occupation and its capacities; level 0 and 1d4 hp come from the rules.
+occupation, race and level, as for a random PC. Apart from being a hireling,
+they stand like a PC: they take 10% of the treasure as pay, and now and then
+ask to keep a magic item. A hireling never has the `porter` trait. A follower
+needs only an occupation and its capacities; level 0 and 1d4 hp come from the
+rules. Followers have no class and can be hired too, for less than a
+hireling.
 
 ### 5.6 NPCs
 
@@ -342,7 +348,7 @@ members come back (`move_encounter`), the encounter is no longer defeated.
 | `set_flag`, `clear_flag`, `add: {counter: n}` | Named values |
 | `set_state`, `set_description`, `set_scene_state` | Change an object or scene |
 | `reveal`, `hide` | Hidden object or exit |
-| `spawn`, `remove`, `move_item`, `give_item` | Item locations |
+| `spawn`, `remove`, `move_item`, `give_item` | Item locations; `give_item: obj` or `give_item: {object, to}` (7.2) |
 | `damage: {who, dice, check}`, `heal`, `condition` | Harm and help; `who` per 6.6 |
 | `douse`, `soak`, `loud` | Light and noise (as dcc_judge) |
 | `move_party: scene` | Teleport, chute, fall |
@@ -417,7 +423,10 @@ party:
   hirelings: {max: 2}
   followers: {max: null}                          # unlimited
   capacities:                                     # scenario adds to the base list
-    rope_bearer: "Carries rope; enables climbing transitions."
+    tracker: "Reads tracks."                        # a description...
+    rope_bearer:                                    # ...or a description and what it holds (7.2)
+      text: "Carries rope; enables climbing transitions."
+      holds: [rope]
 ```
 
 | Role | Slots | Active | Controlled | Morale |
@@ -432,8 +441,9 @@ party:
   (`group_down`).
 - Followers are level 0 with 1d4 hp, have no attacks by default and carry
   one or more `capacities`. A follower with `torchbearer` holds the light so
-  no PC needs a free hand; `porter` adds carry slots; `tracker` keeps the
-  trail; `climbing` satisfies `requires: {capacity: climbing}`.
+  no PC needs a free hand; `porter` carries any of the group's load (7.2);
+  `tracker` keeps the trail; `climbing` satisfies
+  `requires: {capacity: climbing}`. Only followers can have `porter`.
 - Followers stay out of harm's way. In combat, monsters never target them
   unless the encounter says so with `targets_followers: true` (an ambush from
   behind, archers, a monster that hunts the weak). Traps can still catch them
@@ -471,6 +481,54 @@ DCC itself has no 2d6 morale; dcc_judge already uses the old-school 2d6 check
 - **Failure:** the follower bolts. It leaves the group and runs to the last
   safe scene the group passed through, where it waits and can be recruited
   again once the group returns. **[A]**
+
+### 7.2 Carrying and handing items over
+
+One rule for everyone in the group: each member carries their own load.
+
+- **Slots.** A member has carry slots equal to their Strength score. An item
+  takes the object's `slots` (1 if left out; 0 for tiny things such as a key
+  or a purse; 2 or more for bulky ones). Each line of starting gear takes 1
+  slot. **[A]**
+- **Overload.** A member may carry up to twice their slots, never more.
+  While anyone standing carries more than their slots, travel and
+  exploration take twice as long (transitions, interactions, searching), and
+  each overloaded member rolls one die lower on the dice chain (d16 for d20)
+  for Agility checks and attacks.
+- **Who holds what.**
+  - PCs hold anything.
+  - Hirelings hold anything, but whatever the group hands them is theirs, as
+    pay. Giving to a hireling warns and asks for a yes or no first. A
+    hireling never gives back, drops or hands over what they hold (while
+    alive).
+  - A follower with `porter` holds anything.
+  - Any other follower holds only what its capacities need, matched on the
+    object's `tags`: `torchbearer` holds `light` (any object with
+    `rules: {light_source: true}` counts), and a scenario capacity holds its
+    `holds` tags. Everything else is refused. Starting gear counts as `light`
+    when it names a torch, lantern or candle, and `rope` when it names rope.
+    **[A]**
+- **Commands.**
+  - `give <item> to <member>`: the holder hands it over.
+  - `take <item> from <member>`: it goes to whoever else has the most free
+    slots.
+  - `take <item>`: picks it up; it goes to whoever has the most free slots
+    and would hold it, never to a hireling (that would make it their pay);
+    ties go to the first in marching order.
+  - `<member>, take <item> [from <member>]`: names who takes it.
+  - `inventory`: every member's load, slots used and free, and who is
+    overloaded.
+  - A hand-over or pick-up costs 1 minute. **[A]**
+- **`give_item` effect.** `give_item: kindling` puts the object with the
+  carrier picked as for `take`. `give_item: {object: kindling, to: porter}`
+  names the member, by member id (`pc1`, an NPC id) or by capacity (the first
+  member standing with it). With no one able, the object lands on the floor.
+  `move_item: {to: group}` works like `give_item`.
+- **Leaving the group.** A dismissed follower hands back what it carried; a
+  dismissed hireling keeps it. A follower who bolts (7.1) runs off with its
+  load, and has it again if recruited again. **[A]**
+- A dead or downed member's load stays with them; `take <item> from
+  <member>` gets it back, from a dead hireling too.
 
 ## 8. Modes and combat switching
 
@@ -582,4 +640,6 @@ None open. Settled in v0.1: the three-way perception text stays; hirelings
 have no loyalty score and never check morale; followers check 2d6 morale
 (7.1), stay out of combat unless an encounter targets them, and can be caught
 by traps; every fight costs a flat 10 minutes; code and spec live in
-`formix/znh`.
+`formix/znh`. Settled after v0.1: carrying and handing items over (7.2): slots
+equal to Strength, overload up to double with double time and -1d, only
+followers can be porters, hirelings keep what they are given as pay.

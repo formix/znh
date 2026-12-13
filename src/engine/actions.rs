@@ -3,6 +3,7 @@
 
 use super::cond::EvalCtx;
 use super::effects::Event;
+use super::load::Held;
 use super::*;
 use crate::parser::{Parsed, direction, tokenize};
 use crate::scenario::{EventKind, Interaction};
@@ -22,7 +23,8 @@ enum Found {
     Many(Vec<Ref>),
 }
 
-const HELP: &str = "Commands: look, examine <thing>, take/drop <thing>, inventory, status, search [thing], \
+const HELP: &str = "Commands: look, examine <thing>, take/drop <thing>, give <thing> to <member>, take <thing> from <member>, \
+<member>, take <thing>, inventory, status, search [thing], \
 go <direction or place> (or n, s, e, w, u, d), open/close <thing>, light/douse torch, talk to <someone>, \
 ask <someone> about <topic>, recruit/dismiss <someone>, order <member> first|last, wait [minutes], time, \
 attack <foes>; in combat: fight, flee [direction], parley, surrender. Scenario verbs (read, swear, sneak...) work \
@@ -36,6 +38,16 @@ fn singular(w: &str) -> Option<&str> {
 
 impl Game {
     pub(super) fn run_command(&mut self, input: &str) {
+        if self.st.pending.is_some() && self.answer_pending(input) {
+            return;
+        }
+        // `hobb, take the rope`: an order to one member.
+        if let Some((who, rest)) = input.split_once(',')
+            && let Found::One(Ref::Member(actor)) = self.resolve(&tokenize(who), false)
+        {
+            self.member_order(actor, rest);
+            return;
+        }
         let parsed = match self.parser.parse(input) {
             Ok(p) => p,
             Err(e) => {
@@ -45,6 +57,9 @@ impl Game {
         };
         if self.st.mode == Mode::Combat {
             self.combat_command(&parsed);
+            return;
+        }
+        if self.load_command(&parsed) {
             return;
         }
         // Taking what you already hold never re-runs an interaction.
@@ -130,7 +145,7 @@ impl Game {
         (head, modifiers)
     }
 
-    fn score(&self, words: &[String], r: &Ref) -> Option<usize> {
+    pub(super) fn score(&self, words: &[String], r: &Ref) -> Option<usize> {
         let (head, modifiers) = self.words_of(r);
         let mut has_head = false;
         for w in words {
@@ -366,17 +381,17 @@ impl Game {
                 if let Some(id) = &inter.id {
                     self.fire(Event::new(EventKind::Use).interaction(id).object(&h));
                 }
-                self.advance(minutes);
+                self.advance(self.action_minutes(minutes));
                 return true;
             }
             if let Some(b) = &inter.otherwise {
                 self.run_branch(b);
-                self.advance(minutes);
+                self.advance(self.action_minutes(minutes));
                 return true;
             }
             if ctx.check_failed {
                 self.say("You fail.".into());
-                self.advance(minutes);
+                self.advance(self.action_minutes(minutes));
                 return true;
             }
             // Any other false condition: the interaction is invisible.
@@ -409,7 +424,7 @@ impl Game {
                 self.advance(n);
             }
             "go" => self.go(&p.direct),
-            "take" => self.take(&p.direct),
+            "take" => self.take(&p.direct, None),
             "drop" => self.drop_item(&p.direct),
             "search" => self.search(&p.direct),
             "open" | "close" => self.open_close(&p.direct, p.verb == "open"),
@@ -613,26 +628,12 @@ impl Game {
     }
 
     fn inventory(&mut self) {
-        let sc = self.sc.clone();
-        let items: Vec<String> = self
-            .carried_objects()
-            .iter()
-            .map(|id| sc.objects[id].name.clone())
-            .collect();
-        if items.is_empty() {
-            self.say("The group carries nothing of note.".into());
-        } else {
-            self.say(format!("The group carries: {}.", items.join(", ")));
-        }
-        let lines: Vec<String> = self
-            .st
-            .group
-            .iter()
-            .filter(|m| !m.gear.is_empty())
-            .map(|m| format!("  {}: {}", m.name, m.gear.join(", ")))
-            .collect();
-        for l in lines {
+        self.say("Each member's load (slots used / Strength):".into());
+        for l in self.load_lines() {
             self.say(l);
+        }
+        if self.anyone_overloaded() {
+            self.say("Someone is overloaded: travel and exploration take twice as long.".into());
         }
         if self.st.light_on && self.has_light_source() {
             self.say("A light is burning.".into());
@@ -729,22 +730,37 @@ impl Game {
             return;
         }
         self.enter_scene(&to, Some(&tid));
-        self.advance(t.minutes);
+        self.advance(self.action_minutes(t.minutes));
     }
 
-    fn take(&mut self, words: &[String]) {
+    /// Pick something up. `actor` is the member ordered to take it; by
+    /// default the member with the most free slots does (spec 7.2).
+    fn take(&mut self, words: &[String], actor: Option<usize>) {
         let sc = self.sc.clone();
         match self.resolve(words, false) {
             Found::One(Ref::Obj(id)) => {
                 if self.st.carried(&id) {
-                    self.say("You already have that.".into());
+                    match actor {
+                        Some(a) => {
+                            let from = self.st.holder(&id);
+                            if self.transfer(Item::Obj(id), from, a, false) {
+                                self.advance(1);
+                            }
+                        }
+                        None => self.say("You already have that.".into()),
+                    }
                 } else if !sc.objects[&id].portable {
                     self.say("You can't take that.".into());
                 } else {
-                    self.give_to_group(&id);
-                    self.say(format!("Taken: {}.", sc.objects[&id].name));
-                    self.fire(Event::new(EventKind::Take).object(&id));
-                    self.advance(1);
+                    let item = Item::Obj(id.clone());
+                    let Some(to) = actor.or_else(|| self.pick_carrier(&item, None)) else {
+                        self.say(format!("Nobody has room for the {}.", sc.objects[&id].name));
+                        return;
+                    };
+                    if self.transfer(item, None, to, false) {
+                        self.fire(Event::new(EventKind::Take).object(&id));
+                        self.advance(1);
+                    }
                 }
             }
             Found::One(_) => self.say("You can't take that.".into()),
@@ -758,6 +774,17 @@ impl Game {
         let sc = self.sc.clone();
         match self.resolve(words, true) {
             Found::One(Ref::Obj(id)) if self.st.carried(&id) => {
+                if let Some(h) = self.st.holder(&id) {
+                    let m = &self.st.group[h];
+                    if m.role == Role::Hireling && m.status != Status::Dead {
+                        let n = m.name.clone();
+                        self.say(format!(
+                            "{n} won't drop the {}: it's part of the pay.",
+                            sc.objects[&id].name
+                        ));
+                        return;
+                    }
+                }
                 self.st
                     .object_loc
                     .insert(id.clone(), Loc::Scene(self.st.scene.clone()));
@@ -844,7 +871,7 @@ impl Game {
         } else {
             self.say(format!("You find: {}.", found.join(", ")));
         }
-        self.advance(10);
+        self.advance(self.action_minutes(10));
     }
 
     fn open_close(&mut self, words: &[String], open: bool) {
@@ -1029,6 +1056,106 @@ impl Game {
         }
         self.join(&npc_id, r.role);
         self.advance(1);
+    }
+
+    // -- carrying (spec 7.2) ------------------------------------------------
+
+    /// `give <item> to <member>` and `take <item> from <member>`. Returns
+    /// false when the command is not about the group's load.
+    fn load_command(&mut self, p: &Parsed) -> bool {
+        match (p.verb.as_str(), p.prep.as_deref()) {
+            ("give", Some("to")) => {
+                let Found::One(Ref::Member(to)) = self.resolve(&p.indirect, false) else {
+                    return false;
+                };
+                match self.find_held(&p.direct, None) {
+                    Held::One(item, from) => {
+                        if self.transfer(item, Some(from), to, false) {
+                            self.advance(1);
+                        }
+                    }
+                    Held::Many(names) => {
+                        self.say(format!("Which do you mean: {}?", names.join(" or ")))
+                    }
+                    Held::None if p.direct.is_empty() => self.say("Give what?".into()),
+                    Held::None => self.say("Nobody in the group has that.".into()),
+                }
+                true
+            }
+            ("take", Some("from")) => {
+                let Found::One(Ref::Member(from)) = self.resolve(&p.indirect, false) else {
+                    return false;
+                };
+                let from_name = self.st.group[from].name.clone();
+                match self.find_held(&p.direct, Some(from)) {
+                    Held::One(item, _) => match self.pick_carrier(&item, Some(from)) {
+                        Some(to) => {
+                            if self.transfer(item, Some(from), to, false) {
+                                self.advance(1);
+                            }
+                        }
+                        None => {
+                            let n = self.item_name(&item);
+                            self.say(format!("Nobody else has room for the {n}."));
+                        }
+                    },
+                    Held::Many(names) => {
+                        self.say(format!("Which do you mean: {}?", names.join(" or ")))
+                    }
+                    Held::None => self.say(format!("{from_name} doesn't have that.")),
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// `<member>, take <item> [from <member>]`.
+    fn member_order(&mut self, actor: usize, rest: &str) {
+        let p = match self.parser.parse(rest) {
+            Ok(p) => p,
+            Err(e) => {
+                self.say(e);
+                return;
+            }
+        };
+        if self.st.mode == Mode::Combat {
+            self.say("Not in the middle of a fight!".into());
+            return;
+        }
+        if p.verb != "take" {
+            self.say("Orders to one member work for `take` only: <member>, take <thing>.".into());
+            return;
+        }
+        if p.prep.as_deref() == Some("from") {
+            let Found::One(Ref::Member(from)) = self.resolve(&p.indirect, false) else {
+                self.say("Take it from whom?".into());
+                return;
+            };
+            match self.find_held(&p.direct, Some(from)) {
+                Held::One(item, _) => {
+                    if self.transfer(item, Some(from), actor, false) {
+                        self.advance(1);
+                    }
+                }
+                Held::Many(names) => {
+                    self.say(format!("Which do you mean: {}?", names.join(" or ")))
+                }
+                Held::None => {
+                    let n = self.st.group[from].name.clone();
+                    self.say(format!("{n} doesn't have that."));
+                }
+            }
+            return;
+        }
+        // Gear someone else carries, or a thing here.
+        if let Held::One(item @ Item::Gear(_), from) = self.find_held(&p.direct, None) {
+            if self.transfer(item, Some(from), actor, false) {
+                self.advance(1);
+            }
+            return;
+        }
+        self.take(&p.direct, Some(actor));
     }
 
     fn order(&mut self, words: &[String]) {

@@ -26,7 +26,9 @@ party:
   followers: {max: null}
   capacities:
     tracker: "Reads tracks; the party cannot lose the goblin trail at night."
-    rope_bearer: "Carries rope; enables climbing transitions."
+    rope_bearer:
+      text: "Carries rope; enables climbing transitions."
+      holds: [rope]            # what a rope bearer agrees to carry (spec 7.2)
 
 flags:
   raid_over: false
