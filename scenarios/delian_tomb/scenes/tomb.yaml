@@ -13,9 +13,9 @@ scenes:
       already scrambling for their spears.
     description:
       light: >-
-        A square hall. A great carving runs along the walls: armoured knights
-        driving back a horde of demons. Above it, near the ceiling, the stone
-        is lost in shadow. A cold brass brazier on three legs stands in the
+        A square hall. A great carving of armoured knights fighting a horde
+        of demons runs along the walls, so tall that its top climbs out of
+        your light and is lost in shadow. A cold brass brazier on three legs stands in the
         middle of the floor. A passage leaves from the
         north wall and turns left into the dark.
       infravision: >-
@@ -23,7 +23,8 @@ scenes:
         A passage opens in the north wall.
       touch: >-
         Cold stone underfoot, scattered with rags. Your hands find carved
-        figures on every wall, and a metal bowl on legs in the middle.
+        figures on every wall, rising higher than you can reach, and a
+        metal bowl on legs in the middle.
     states:
       firelit:
         lit: true
@@ -58,9 +59,8 @@ scenes:
         rules: {unbreakable: true}
         description: >-
           Armoured knights carved in deep relief, shields locked, driving back
-          a horde of demons: horned, clawed, many-armed things. Above the
-          carving something more is cut into the stone, but it is lost in
-          shadow.
+          a horde of demons: horned, clawed, many-armed things. The carving
+          rises higher than your light reaches; its top is lost in shadow.
       - id: brazier
         name: brass brazier
         nouns: [brazier, bowl]
