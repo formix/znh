@@ -290,15 +290,35 @@ impl Game {
                 self.st.object_loc.insert(id, Loc::Nowhere);
             }
             Effect::MoveItem(m) => {
+                let object = if m.object == crate::scenario::WITH_REF {
+                    match self.with_obj.clone() {
+                        Some(w) => w,
+                        None => return,
+                    }
+                } else {
+                    self.instance_held(&m.object)
+                };
                 let loc = match m.to.as_str() {
                     "group" => {
-                        self.give_item(&m.object, None);
+                        self.give_item(&object, None);
                         return;
                     }
                     "here" => Loc::Scene(self.st.scene.clone()),
+                    s if self.is_container(s) => Loc::In(s.to_string()),
                     s => Loc::Scene(s.to_string()),
                 };
-                self.st.object_loc.insert(m.object.clone(), loc);
+                self.st.object_loc.insert(object, loc);
+            }
+            Effect::Empty(c) => {
+                for id in self.contents(&c.container) {
+                    let tagged = c
+                        .tag
+                        .as_ref()
+                        .is_none_or(|t| self.sc.objects[&id].tags.contains(t));
+                    if tagged {
+                        self.st.object_loc.insert(id, Loc::Nowhere);
+                    }
+                }
             }
             Effect::GiveItem(g) => {
                 let id = self.instance_for_new(g.object());

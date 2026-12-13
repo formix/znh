@@ -495,7 +495,15 @@ impl Game {
     fn builtin(&mut self, p: &Parsed) {
         let sc = self.sc.clone();
         match p.verb.as_str() {
+            "look"
+                if p.direct.is_empty()
+                    && matches!(p.prep.as_deref(), Some("in" | "into" | "inside"))
+                    && !p.indirect.is_empty() =>
+            {
+                self.look_in(&p.indirect)
+            }
             "look" if p.direct.is_empty() => self.describe_scene(false),
+            "put" => self.put_in(p),
             "look" | "examine" => self.examine(&p.direct),
             "help" => self.say(HELP.into()),
             "time" => {
@@ -518,6 +526,13 @@ impl Game {
             "go" => self.go(&p.direct),
             "take" => self.take(&p.direct, None),
             "drop" => self.drop_item(&p.direct),
+            // `look in <container>` lists what it holds; elsewhere it searches.
+            "search"
+                if p.phrase == "look in"
+                    && matches!(self.resolve(&p.direct, true), Found::One(Ref::Obj(ref id)) if self.is_container(id)) =>
+            {
+                self.look_in(&p.direct)
+            }
             "search" => self.search(&p.direct),
             "open" | "close" => self.open_close(&p.direct, p.verb == "open"),
             "unlock" | "lock" => match self.resolve(&p.direct, true) {
@@ -608,6 +623,65 @@ impl Game {
         }
     }
 
+    /// `look in <container>` (spec 5.3).
+    fn look_in(&mut self, words: &[String]) {
+        match self.resolve(words, true) {
+            Found::One(Ref::Obj(id)) if self.is_container(&id) => {
+                let line = self
+                    .contents_line(&id)
+                    .unwrap_or_else(|| format!("The {} is empty.", self.sc.objects[&id].name));
+                self.say(line);
+            }
+            Found::One(Ref::Obj(id)) => {
+                let n = self.sc.objects[&id].name.clone();
+                self.say(format!("You can't look inside the {n}."));
+            }
+            Found::Many(refs) => self.ambiguous(&refs),
+            _ => self.say("You don't see that here.".into()),
+        }
+    }
+
+    /// Built-in `put <thing> in <container>` (spec 5.3), when no authored
+    /// interaction took the command.
+    fn put_in(&mut self, p: &Parsed) {
+        if !matches!(
+            p.prep.as_deref(),
+            Some("in" | "into" | "inside" | "on" | "onto")
+        ) {
+            self.say("Put it where? (put <thing> in <container>)".into());
+            return;
+        }
+        let container = match self.resolve(&p.indirect, true) {
+            Found::One(Ref::Obj(id)) if self.is_container(&id) => id,
+            Found::One(Ref::Obj(id)) => {
+                let n = self.sc.objects[&id].name.clone();
+                self.say(format!("You can't put things in the {n}."));
+                return;
+            }
+            Found::Many(refs) => return self.ambiguous(&refs),
+            _ => return self.say("You don't see that here.".into()),
+        };
+        let item = match self.resolve(&p.direct, true) {
+            Found::One(Ref::Obj(id)) if self.st.carried(&id) => id,
+            Found::One(Ref::Obj(_)) => return self.say("You aren't carrying that.".into()),
+            Found::Many(refs) => return self.ambiguous(&refs),
+            _ => return self.say("You don't have that.".into()),
+        };
+        if item == container {
+            return self.say("That won't fit inside itself.".into());
+        }
+        self.st
+            .object_loc
+            .insert(item.clone(), Loc::In(container.clone()));
+        let (i, c) = (
+            &self.sc.objects[&item].name,
+            &self.sc.objects[&container].name,
+        );
+        self.say(format!("You put the {i} in the {c}."));
+        self.fire(Event::new(EventKind::Drop).object(&item));
+        self.advance(1);
+    }
+
     fn examine(&mut self, words: &[String]) {
         let sc = self.sc.clone();
         if words.is_empty() {
@@ -633,6 +707,9 @@ impl Game {
                 let st = &self.st.object_state[&id];
                 if let Some(open) = st.get("open").and_then(|v| v.as_bool()) {
                     self.say(format!("It is {}.", if open { "open" } else { "closed" }));
+                }
+                if let Some(line) = self.contents_line(&id) {
+                    self.say(line);
                 }
             }
             Found::One(Ref::Npc(id)) => {

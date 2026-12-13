@@ -51,6 +51,19 @@ impl Game {
         {
             return false;
         }
+        if let Some(k) = &c.contains {
+            let any = self.contents(&k.container).iter().any(|id| {
+                k.tag
+                    .as_ref()
+                    .is_none_or(|t| self.sc.objects[id].tags.contains(t))
+                    && k.object
+                        .as_ref()
+                        .is_none_or(|o| crate::scenario::base_id(id) == o)
+            });
+            if !any {
+                return false;
+            }
+        }
         if let Some(s) = &c.in_scene
             && !s.contains(&self.st.scene)
         {

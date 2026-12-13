@@ -190,6 +190,18 @@ matched, and a `set_state` value `$with` stores its name (`set_state:
 several things (`bundle`: kindling or torches), the one some `with` here
 would take wins. **[A]**
 
+**Containers.** An object with `rules: {container: true}` holds other
+objects. Built in: `put <thing> in <container>` (the group must carry it, 1
+minute), `look in <container>`, and `take <thing>` for what it holds.
+Examining a container prints its description, then what it holds ("In it:
+the bundle of kindling."); the scene's "You see:" line leaves contents out.
+In effects, `move_item: {object: ..., to: <container>}` puts something in
+and `empty: {in: <container>, tag: ...}` destroys what it holds (all, or
+only things with the tag; fuel that burns). Condition `contains: {in:
+<container>, tag: ... | object: ...}` is true while it holds such a thing.
+Authored interactions still come first (the brazier's `put` takes fuel).
+**[A]**
+
 **`copies: true`.** `give_item` or `spawn` of an object that is already
 somewhere makes a new, identical copy (ids `kindling#2`, `kindling#3`...;
 copies that were used up are reused). Copies are interchangeable: a command

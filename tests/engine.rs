@@ -294,3 +294,35 @@ fn a_scene_state_can_light_the_scene() {
     let lit = crypt_look("{set_scene_state: {crypt: bright}}");
     assert!(lit.contains("Black water"), "{lit}");
 }
+
+#[test]
+fn any_container_takes_things_and_lists_them() {
+    let yaml = BELL_CRYPT.replace(
+        "    objects:\n      - id: trapdoor\n",
+        "    objects:\n      - {id: chest, name: oak chest, nouns: [chest], rules: {container: true}, description: An oak chest.}\n      - {id: candle, name: tallow candle, nouns: [candle], portable: true, description: A candle.}\n      - id: trapdoor\n",
+    );
+    let mut g = Game::new(Scenario::from_yaml(&yaml).unwrap(), 4);
+    g.start();
+    g.command("take candle");
+    assert_eq!(
+        g.command("look in chest").join("\n"),
+        "The oak chest is empty."
+    );
+    let out = g.command("put candle in chest").join("\n");
+    assert!(
+        out.contains("You put the tallow candle in the oak chest."),
+        "{out}"
+    );
+    assert_eq!(
+        g.command("examine chest").join("\n"),
+        "An oak chest.\nIn it: the tallow candle."
+    );
+    assert!(!g.command("look").join("\n").contains("tallow candle"));
+    g.command("take candle");
+    assert!(g.st.carried("candle"));
+    assert!(
+        g.command("put candle in trapdoor")
+            .join("\n")
+            .contains("can't put things")
+    );
+}

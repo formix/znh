@@ -332,6 +332,21 @@ impl V<'_> {
         }
     }
 
+    fn is_container(&self, id: &str) -> bool {
+        self.sc
+            .objects
+            .get(id)
+            .is_some_and(|o| o.rules.get("container").and_then(|v| v.as_bool()) == Some(true))
+    }
+
+    fn container(&mut self, id: &str, at: &str) {
+        if !self.is_container(id) {
+            self.err(format!(
+                "{at}: `{id}` is not an object with `rules: {{container: true}}`"
+            ));
+        }
+    }
+
     fn condition(&mut self, c: &Condition, at: &str) {
         if let Some(s) = &c.state {
             for k in s.keys() {
@@ -340,6 +355,12 @@ impl V<'_> {
         }
         if let Some(o) = &c.has_item {
             self.object(o, at);
+        }
+        if let Some(k) = &c.contains {
+            self.container(&k.container, at);
+            if let Some(o) = &k.object {
+                self.object(o, at);
+            }
         }
         if let Some(s) = &c.in_scene {
             for id in s.as_slice() {
@@ -449,11 +470,14 @@ impl V<'_> {
                 }
             }
             Effect::MoveItem(m) => {
-                self.object(&m.object, at);
-                if m.to != "here" && m.to != "group" {
+                if m.object != crate::scenario::model::WITH_REF {
+                    self.object(&m.object, at);
+                }
+                if m.to != "here" && m.to != "group" && !self.is_container(&m.to) {
                     self.scene(&m.to, at);
                 }
             }
+            Effect::Empty(c) => self.container(&c.container, at),
             Effect::Damage(d) => {
                 self.dice(&d.dice, at);
                 self.who(&d.who, at);
