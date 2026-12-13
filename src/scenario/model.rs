@@ -80,7 +80,29 @@ pub struct Party {
     pub hirelings: Option<SlotDef>,
     pub followers: Option<SlotDef>,
     #[serde(default)]
-    pub capacities: BTreeMap<String, String>,
+    pub capacities: BTreeMap<String, CapacityDef>,
+}
+
+/// A scenario capacity (spec 7): a description, or a description and the
+/// item tags a follower with it agrees to hold (spec 7.2).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum CapacityDef {
+    Text(String),
+    Full {
+        text: String,
+        #[serde(default)]
+        holds: Vec<String>,
+    },
+}
+
+impl CapacityDef {
+    pub fn holds(&self) -> &[String] {
+        match self {
+            CapacityDef::Text(_) => &[],
+            CapacityDef::Full { holds, .. } => holds,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -138,12 +160,50 @@ pub struct CounterDef {
     pub thresholds: Vec<i64>,
 }
 
+/// Spec 5.2/5.3: `hidden: {find, dc, passive}` is found by searching `find`;
+/// `hidden: true` is never found by searching, only shown by a `reveal`.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "HiddenRaw")]
 pub struct Hidden {
-    pub find: String,
+    pub find: Option<String>,
     pub dc: i32,
     pub passive: Option<Passive>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum HiddenRaw {
+    Flag(bool),
+    Search(HiddenSearch),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HiddenSearch {
+    find: String,
+    dc: i32,
+    passive: Option<Passive>,
+}
+
+impl TryFrom<HiddenRaw> for Hidden {
+    type Error = String;
+    fn try_from(r: HiddenRaw) -> Result<Self, String> {
+        match r {
+            HiddenRaw::Flag(true) => Ok(Hidden {
+                find: None,
+                dc: 0,
+                passive: None,
+            }),
+            HiddenRaw::Flag(false) => {
+                Err("`hidden: false` is not allowed; leave `hidden` out".into())
+            }
+            HiddenRaw::Search(h) => Ok(Hidden {
+                find: Some(h.find),
+                dc: h.dc,
+                passive: h.passive,
+            }),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -190,6 +250,11 @@ pub struct ObjectDef {
     pub material: Option<String>,
     #[serde(default)]
     pub portable: bool,
+    /// Carry slots the item takes (spec 7.2); 1 when left out, 0 for tiny things.
+    pub slots: Option<u32>,
+    /// Item kinds, matched against what a follower's capacities let it hold.
+    #[serde(default)]
+    pub tags: Vec<String>,
     pub hidden: Option<Hidden>,
     #[serde(default)]
     pub rules: BTreeMap<String, Value>,
@@ -204,6 +269,8 @@ pub struct ObjectDef {
 #[serde(deny_unknown_fields)]
 pub struct SceneState {
     pub description: Option<Text>,
+    /// Overrides the scene's `lit` while this state is current.
+    pub lit: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -609,6 +676,32 @@ pub struct MoveItem {
     pub to: String,
 }
 
+/// `give_item: kindling` or `give_item: {object: kindling, to: porter}`.
+/// `to` is a group member's id or a capacity; left out, the engine picks
+/// the carrier (spec 7.2).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum GiveItem {
+    Object(String),
+    To { object: String, to: Option<String> },
+}
+
+impl GiveItem {
+    pub fn object(&self) -> &str {
+        match self {
+            GiveItem::Object(o) => o,
+            GiveItem::To { object, .. } => object,
+        }
+    }
+
+    pub fn to(&self) -> Option<&str> {
+        match self {
+            GiveItem::Object(_) => None,
+            GiveItem::To { to, .. } => to.as_deref(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StartCombat {
@@ -664,7 +757,7 @@ pub enum Effect {
     Spawn(String),
     Remove(String),
     MoveItem(MoveItem),
-    GiveItem(String),
+    GiveItem(GiveItem),
     Damage(DamageSpec),
     Heal(HealSpec),
     Condition(ConditionSpec),

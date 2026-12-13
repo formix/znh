@@ -9,11 +9,12 @@ doorway is a transition. The engine does not read this file. Scale for the tomb:
 ```
                      N
                      ^
-              .-----------.
-             /  GALLOWS    \        fire + goblin patrol (3)
-            |   KNOLL  [D]  |       [D] = tomb door, stair down
-             \  o  o   o   /        o   = fallen standing stones
-              '-----+-----'
+              .-----------.         ;;;;;;;;;;;;;
+             /  GALLOWS    \  10min ; BARROW    ;  thorn, dead scrub, kindling
+            |   KNOLL  [D]  |-------; SLOPES    ;  opens after entering the tomb
+             \  o  o   o   /        ;;;;;;;;;;;;;
+              '-----+-----'         fire + patrol (3); [D] = tomb door;
+                                    o = fallen standing stones
                     |  30 min
           ,,,,,,,,,,|,,,,,,,,,,
           ,  BIRCH  |  WOOD   ,     random encounters (default table)

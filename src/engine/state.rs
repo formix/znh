@@ -16,9 +16,27 @@ pub enum Mode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Loc {
     Scene(String),
-    /// Carried by the group (one shared pack in this draft).
-    Group,
+    /// Carried by a group member (spec 7.2), by member id. A member who
+    /// leaves the group takes it along.
+    Member(String),
     Nowhere,
+}
+
+/// Something a member carries: a scenario object, or a line of starting
+/// gear (text, one slot).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Item {
+    Obj(String),
+    Gear(String),
+}
+
+/// A transfer waiting for the player's yes or no (giving to a hireling).
+#[derive(Debug, Clone)]
+pub struct Pending {
+    pub item: Item,
+    /// Member id of the holder; `None` for an item on the floor.
+    pub from: Option<String>,
+    pub to: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,6 +137,8 @@ pub struct State {
     /// Follower morale triggers already used in this area visit (spec 7.1).
     pub morale_done: BTreeSet<String>,
     pub death_in_area: bool,
+    /// A give or take waiting for confirmation (spec 7.2).
+    pub pending: Option<Pending>,
 }
 
 impl State {
@@ -126,8 +146,17 @@ impl State {
         *self.flags.get(name).unwrap_or(&false)
     }
 
+    /// Held by someone in the group.
     pub fn carried(&self, obj: &str) -> bool {
-        self.object_loc.get(obj) == Some(&Loc::Group)
+        self.holder(obj).is_some()
+    }
+
+    /// Index of the group member holding an object.
+    pub fn holder(&self, obj: &str) -> Option<usize> {
+        match self.object_loc.get(obj) {
+            Some(Loc::Member(id)) => self.group.iter().position(|m| &m.id == id),
+            _ => None,
+        }
     }
 
     pub fn clock(&self) -> String {
