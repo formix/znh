@@ -5,8 +5,67 @@ leads a party of four PCs, two hirelings and any number of followers through
 scenarios written in YAML, using a modified Dungeon Crawl Classics ruleset
 (exploration turns of 10 minutes, round-based combat) and a classic parser.
 
-- `specs/scenario-format.md`: the scenario format (draft v0).
+- `specs/scenario-format.md`: the scenario format (v0.1).
 - `scenarios/delian_tomb/`: first test scenario, adapted from the structure of
   Matt Colville's "The Delian Tomb". See its `flow.md`, `map.md` and `NOTES.md`.
+- `data/tables/`: shared DCC rule tables, copied as-is from formix/dcc_judge.
 
-Status: design. No engine code yet.
+## Running
+
+```
+cargo run -- check scenarios/delian_tomb        # load and validate
+cargo run -- play scenarios/delian_tomb         # play (random seed)
+cargo run -- play scenarios/delian_tomb --seed 7
+cargo run -- play scenarios/delian_tomb --load delian_tomb.save.json
+cargo test
+```
+
+In the game: `help`, `look`, `x statue`, `n`/`go north`, `take torches`,
+`search floor`, `ask odda about pip`, `recruit brannoc`, `order brannoc first`,
+`put out the burning barn`, `sneak past the goblins`, `swear oath`, `status`,
+`inventory`, `wait 30`, `time`, `save [file]`, `load <file>`, `quit`.
+
+## Status: interpreter core draft (plan step 2)
+
+Done:
+
+- **Loader** (`src/scenario/`): merges every YAML file of a scenario
+  directory (YAML 1.2: `on:` stays a key), typed model with unknown keys
+  rejected, cross-reference validation (scenes, objects, encounters, NPCs,
+  triggers, endings, dice, abilities, `who` values, capacities, specials).
+  Errors say where: `scenes[0].objects[0].interactions[0].do[0]: unknown
+  variant set_sate`.
+- **Dice** (`src/dice.rs`): `NdS±M`, `d%`, DCC dice chain, seeded SplitMix64
+  RNG. **Tables** (`src/tables.rs`): Table 1-1 modifiers, races, occupations,
+  names, 2d6 reaction, embedded from `data/tables/`.
+- **Group** (`src/party.rs`): random 0-level PCs (race, occupation, 3d6,
+  hp), hirelings and followers from scenario sheets, race traits
+  (`small`, `light`), marching order.
+- **Parser** (`src/parser.rs`): built-in verbs and synonyms, phrasal verbs
+  contiguous or split (`put the barn out`), authored verbs from the
+  scenario, directions, prepositions (`ask odda about pip`, `put coin in
+  brazier`). Nouns resolve with nouns/adjectives, the scenario vocabulary and
+  plurals.
+- **Engine** (`src/engine/`): exploration time in minutes and 10-minute turns,
+  authored interactions (`if`/`else`, "You fail.", invisible fallback to
+  built-ins, `with`), triggers (all events of spec 6.2, filters,
+  `triggered_by`, `once`, `rearm` rounds/minutes/manual, `disable`), every
+  effect of spec 6.4, conditions of 6.3 including checks, `who` selectors,
+  traps catching followers, perception text (light / infravision / touch),
+  hidden things found by search or passive racial perception, random
+  encounters, 2d6 reactions, follower morale (spec 7.1), NPC topics and
+  recruiting, endings.
+- **Saves**: the scenario id, the seed and the journal of commands. Loading
+  replays the journal on the unchanged scenario.
+
+Placeholder until step 3 (round-based combat): when a fight starts, `fight`
+wins it outright (creatures die, loot drops, `combat_end` fires with
+`victory`, 10 minutes pass). `flee [direction]`, `parley` (reaction roll) and
+`surrender` end it with the matching outcome.
+
+Engine choices not in the spec, marked **[A]** in the code: random encounters
+are checked at 1 in 6 per turn unless the table sets `chance`, and noise
+(`loud`) doubles that for one turn; searching rolls d20 in light, d16 by
+infravision and d10 by touch, plus Personality; interactions cost 1 minute
+unless they say otherwise; a `rearm: {rounds: n}` trap waits one turn outside
+combat; the group carries one shared pack.

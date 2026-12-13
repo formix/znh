@@ -1,0 +1,1055 @@
+//! Player commands: noun resolution, authored interactions (spec 5.3) and
+//! the built-in verbs.
+
+use super::cond::EvalCtx;
+use super::effects::Event;
+use super::*;
+use crate::parser::{Parsed, direction, tokenize};
+use crate::scenario::{EventKind, Interaction};
+
+/// Something a noun phrase can name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Ref {
+    Obj(String),
+    Npc(String),
+    Member(usize),
+    Enc(String),
+}
+
+enum Found {
+    None,
+    One(Ref),
+    Many(Vec<Ref>),
+}
+
+const HELP: &str = "Commands: look, examine <thing>, take/drop <thing>, inventory, status, search [thing], \
+go <direction or place> (or n, s, e, w, u, d), open/close <thing>, light/douse torch, talk to <someone>, \
+ask <someone> about <topic>, recruit/dismiss <someone>, order <member> first|last, wait [minutes], time, \
+attack <foes>; in combat: fight, flee [direction], parley, surrender. Scenario verbs (read, swear, sneak...) work \
+on the things they fit. save [file], load <file> and quit are handled by the command line.";
+
+fn singular(w: &str) -> Option<&str> {
+    w.strip_suffix("es")
+        .filter(|s| s.len() > 2)
+        .or_else(|| w.strip_suffix('s').filter(|s| s.len() > 2))
+}
+
+impl Game {
+    pub(super) fn run_command(&mut self, input: &str) {
+        let parsed = match self.parser.parse(input) {
+            Ok(p) => p,
+            Err(e) => {
+                self.say(e);
+                return;
+            }
+        };
+        if self.st.mode == Mode::Combat {
+            self.combat_command(&parsed);
+            return;
+        }
+        // Taking what you already hold never re-runs an interaction.
+        if parsed.verb == "take"
+            && let Found::One(Ref::Obj(id)) = self.resolve(&parsed.direct, true)
+            && self.st.carried(&id)
+        {
+            self.say("You already have that.".into());
+            return;
+        }
+        if self.try_interactions(&parsed) {
+            return;
+        }
+        self.builtin(&parsed);
+    }
+
+    fn combat_command(&mut self, p: &Parsed) {
+        match p.verb.as_str() {
+            "attack" => self.combat_fight(),
+            "flee" | "go" => self.combat_flee(&p.direct),
+            "parley" | "talk" | "ask" => self.combat_parley(),
+            "surrender" => self.combat_surrender(),
+            "look" | "status" | "inventory" | "time" | "help" | "examine" => self.builtin(p),
+            _ => self.say(
+                "You are fighting! `fight`, `flee <direction>`, `parley` or `surrender`.".into(),
+            ),
+        }
+    }
+
+    // -- resolution ------------------------------------------------------------
+
+    /// Words naming a referent: (head words, modifier words), canonical.
+    fn words_of(&self, r: &Ref) -> (Vec<String>, Vec<String>) {
+        let sc = &self.sc;
+        let canon = |w: &str| sc.canonical(&w.to_lowercase()).to_string();
+        let mut head = Vec::new();
+        let mut modifiers = Vec::new();
+        match r {
+            Ref::Obj(id) => {
+                let o = &sc.objects[id];
+                head.extend(o.nouns.iter().map(|w| canon(w)));
+                head.extend(tokenize(&o.name).iter().map(|w| canon(w)));
+                modifiers.extend(o.adjectives.iter().map(|w| canon(w)));
+            }
+            Ref::Npc(id) => {
+                head.extend(id.split('_').map(canon));
+                head.push(canon(id));
+                head.extend(tokenize(&self.npc_name(id)).iter().map(|w| canon(w)));
+                if let Some(n) = sc.npc(id) {
+                    if let Some(c) = &n.character {
+                        head.push(canon(c));
+                    }
+                    if let Some(e) = &n.encounter {
+                        for m in &sc.encounters[e].members {
+                            if let Some(name) = &m.name {
+                                head.push(canon(name));
+                            }
+                        }
+                    }
+                }
+            }
+            Ref::Member(i) => {
+                let m = &self.st.group[*i];
+                head.extend(tokenize(&m.name).iter().map(|w| canon(w)));
+                head.push(canon(&m.id));
+            }
+            Ref::Enc(id) => {
+                let e = &sc.encounters[id];
+                head.extend(tokenize(&e.name).iter().map(|w| canon(w)));
+                for m in &e.members {
+                    let c = &sc.creatures[&m.creature];
+                    head.extend(tokenize(&c.name).iter().map(|w| canon(w)));
+                    head.extend(c.kinds.iter().map(|w| canon(w)));
+                    if let Some(n) = &m.name {
+                        head.push(canon(n));
+                    }
+                }
+                head.push("creatures".into());
+                head.push("enemies".into());
+                head.push("them".into());
+            }
+        }
+        (head, modifiers)
+    }
+
+    fn score(&self, words: &[String], r: &Ref) -> Option<usize> {
+        let (head, modifiers) = self.words_of(r);
+        let mut has_head = false;
+        for w in words {
+            let cands = [Some(w.as_str()), singular(w)];
+            let mut matched = false;
+            for c in cands.into_iter().flatten() {
+                let c = self.sc.canonical(c);
+                if head.iter().any(|h| h == c) {
+                    has_head = true;
+                    matched = true;
+                    break;
+                }
+                if modifiers.iter().any(|m| m == c) {
+                    matched = true;
+                    break;
+                }
+            }
+            if !matched {
+                return None;
+            }
+        }
+        has_head.then_some(words.len())
+    }
+
+    fn pick(&self, words: &[String], cands: Vec<Ref>) -> Found {
+        if words.is_empty() {
+            return Found::None;
+        }
+        let mut scored: Vec<(usize, Ref)> = cands
+            .into_iter()
+            .filter_map(|r| self.score(words, &r).map(|s| (s, r)))
+            .collect();
+        scored.sort_by_key(|s| std::cmp::Reverse(s.0));
+        match scored.len() {
+            0 => Found::None,
+            1 => Found::One(scored.remove(0).1),
+            _ => {
+                let top = scored[0].0;
+                let best: Vec<Ref> = scored
+                    .into_iter()
+                    .filter(|(s, _)| *s == top)
+                    .map(|(_, r)| r)
+                    .collect();
+                if best.len() == 1 {
+                    Found::One(best.into_iter().next().unwrap())
+                } else {
+                    Found::Many(best)
+                }
+            }
+        }
+    }
+
+    /// Resolve a noun phrase among things in reach.
+    fn resolve(&self, words: &[String], objects_only: bool) -> Found {
+        let mut cands: Vec<Ref> = self
+            .scene_objects()
+            .into_iter()
+            .chain(self.carried_objects())
+            .map(Ref::Obj)
+            .collect();
+        if !objects_only {
+            cands.extend(self.npcs_here().into_iter().map(Ref::Npc));
+            cands.extend((0..self.st.group.len()).map(Ref::Member));
+            cands.extend(
+                self.encounters_here()
+                    .into_iter()
+                    .filter(|e| self.npc_for_encounter(e).is_none())
+                    .map(Ref::Enc),
+            );
+        }
+        self.pick(words, cands)
+    }
+
+    fn ref_name(&self, r: &Ref) -> String {
+        match r {
+            Ref::Obj(id) => self.sc.objects[id].name.clone(),
+            Ref::Npc(id) => self.npc_name(id),
+            Ref::Member(i) => self.st.group[*i].name.clone(),
+            Ref::Enc(id) => self.sc.encounters[id].name.clone(),
+        }
+    }
+
+    fn ambiguous(&mut self, refs: &[Ref]) {
+        let names: Vec<String> = refs.iter().map(|r| self.ref_name(r)).collect();
+        self.say(format!("Which do you mean: {}?", names.join(" or ")));
+    }
+
+    // -- authored interactions -------------------------------------------------
+
+    fn verb_matches(&self, inter: &Interaction, p: &Parsed) -> bool {
+        inter.verbs.iter().any(|v| {
+            let v = tokenize(v).join(" ");
+            v == p.phrase || (p.builtin && v == p.verb)
+        })
+    }
+
+    /// Text of an object the player could be alluding to.
+    fn host_text(&self, id: &str) -> String {
+        let o = &self.sc.objects[id];
+        let mut t = o.name.clone();
+        if let Some(d) = &o.description {
+            t.push(' ');
+            t.push_str(d.get(crate::scenario::Sense::Light));
+        }
+        for i in &o.interactions {
+            if let Some(x) = &i.text {
+                t.push(' ');
+                t.push_str(x.get(crate::scenario::Sense::Light));
+            }
+        }
+        t.to_lowercase()
+    }
+
+    /// Spec 5.3: find the interaction the command means and run it.
+    fn try_interactions(&mut self, p: &Parsed) -> bool {
+        let sc = self.sc.clone();
+        let hosts: Vec<String> = self
+            .scene_objects()
+            .into_iter()
+            .chain(self.carried_objects())
+            .collect();
+        // Nouns may also name an interaction's `with` object that is not in
+        // reach yet (`take sword` from the sarcophagus).
+        let mut cands: Vec<Ref> = hosts.iter().cloned().map(Ref::Obj).collect();
+        for h in &hosts {
+            for i in &sc.objects[h].interactions {
+                if let Some(w) = &i.with
+                    && !cands.contains(&Ref::Obj(w.clone()))
+                {
+                    cands.push(Ref::Obj(w.clone()));
+                }
+            }
+        }
+        let mut mentioned = Vec::new();
+        let mut unresolved = p.direct.is_empty();
+        for words in [&p.direct, &p.indirect] {
+            match self.pick(words, cands.clone()) {
+                Found::One(Ref::Obj(id)) => mentioned.push(id),
+                Found::Many(refs) => {
+                    // Prefer an ambiguity among hosts that have this verb.
+                    let with_verb: Vec<Ref> = refs
+                        .iter()
+                        .filter(|r| matches!(r, Ref::Obj(id) if sc.objects[id].interactions.iter().any(|i| self.verb_matches(i, p))))
+                        .cloned()
+                        .collect();
+                    if with_verb.len() == 1 {
+                        if let Ref::Obj(id) = &with_verb[0] {
+                            mentioned.push(id.clone());
+                        }
+                    } else if !words.is_empty() && words == &p.direct {
+                        unresolved = true;
+                    }
+                }
+                _ => {
+                    if !words.is_empty() && words == &p.direct {
+                        unresolved = true;
+                    }
+                }
+            }
+        }
+        let mut found: Vec<(String, usize)> = Vec::new();
+        for h in &hosts {
+            for (idx, inter) in sc.objects[h].interactions.iter().enumerate() {
+                if !self.verb_matches(inter, p) {
+                    continue;
+                }
+                let ok = match &inter.with {
+                    None => mentioned.contains(h),
+                    Some(w) => {
+                        mentioned.contains(w) || (mentioned.contains(h) && hosts.contains(w))
+                    }
+                };
+                if ok {
+                    found.push((h.clone(), idx));
+                }
+            }
+        }
+        if found.is_empty() && unresolved {
+            // `swear oath`, `sneak past goblins`: one thing here answers to
+            // this verb. Built-in verbs need the noun to fit the thing.
+            let mut by_host: Vec<String> = Vec::new();
+            for h in &hosts {
+                if sc.objects[h]
+                    .interactions
+                    .iter()
+                    .any(|i| self.verb_matches(i, p))
+                {
+                    let fits = !p.builtin
+                        || p.direct.is_empty()
+                        || p.direct.iter().all(|w| {
+                            let text = self.host_text(h);
+                            text.contains(w.as_str())
+                                || singular(w).is_some_and(|s| text.contains(s))
+                        });
+                    if fits {
+                        by_host.push(h.clone());
+                    }
+                }
+            }
+            if by_host.len() == 1 {
+                let h = &by_host[0];
+                for (idx, inter) in sc.objects[h].interactions.iter().enumerate() {
+                    if self.verb_matches(inter, p) {
+                        found.push((h.clone(), idx));
+                    }
+                }
+            }
+        }
+        for (h, idx) in found {
+            let inter = sc.objects[&h].interactions[idx].clone();
+            let mut ctx = EvalCtx::default();
+            let ok = match &inter.cond {
+                Some(c) => self.eval(c, &mut ctx),
+                None => true,
+            };
+            let minutes = inter.minutes.unwrap_or(1);
+            if ok {
+                if let Some(t) = &inter.text {
+                    let s = self.render(t);
+                    self.say(s);
+                }
+                self.run_effects(&inter.effects);
+                if let Some(id) = &inter.id {
+                    self.fire(Event::new(EventKind::Use).interaction(id).object(&h));
+                }
+                self.advance(minutes);
+                return true;
+            }
+            if let Some(b) = &inter.otherwise {
+                self.run_branch(b);
+                self.advance(minutes);
+                return true;
+            }
+            if ctx.check_failed {
+                self.say("You fail.".into());
+                self.advance(minutes);
+                return true;
+            }
+            // Any other false condition: the interaction is invisible.
+        }
+        false
+    }
+
+    // -- built-in verbs --------------------------------------------------------
+
+    fn builtin(&mut self, p: &Parsed) {
+        let sc = self.sc.clone();
+        match p.verb.as_str() {
+            "look" if p.direct.is_empty() => self.describe_scene(false),
+            "look" | "examine" => self.examine(&p.direct),
+            "help" => self.say(HELP.into()),
+            "time" => {
+                let c = self.st.clock();
+                self.say(format!("It is {c}."));
+            }
+            "inventory" => self.inventory(),
+            "status" => self.status(),
+            "wait" => {
+                let n = p
+                    .direct
+                    .first()
+                    .and_then(|w| w.parse::<u32>().ok())
+                    .unwrap_or(10)
+                    .min(600);
+                self.say(format!("You wait {n} minutes."));
+                self.advance(n);
+            }
+            "go" => self.go(&p.direct),
+            "take" => self.take(&p.direct),
+            "drop" => self.drop_item(&p.direct),
+            "search" => self.search(&p.direct),
+            "open" | "close" => self.open_close(&p.direct, p.verb == "open"),
+            "unlock" | "lock" => match self.resolve(&p.direct, true) {
+                Found::One(_) => self.say("You don't have anything that fits the lock.".into()),
+                _ => self.say("You don't see that here.".into()),
+            },
+            "light" => {
+                if self.has_light_source() {
+                    self.st.light_on = true;
+                    self.say("You light a torch.".into());
+                } else {
+                    self.say("You have nothing to light.".into());
+                }
+            }
+            "douse" => {
+                if self.st.light_on {
+                    self.st.light_on = false;
+                    self.say("You put out your light.".into());
+                } else {
+                    self.say("You have no light burning.".into());
+                }
+            }
+            "talk" => self.talk(&p.direct, None),
+            "ask" => {
+                if p.indirect.is_empty() {
+                    self.say("Ask whom about what? (ask <someone> about <topic>)".into());
+                } else {
+                    self.talk(&p.direct, Some(&p.indirect));
+                }
+            }
+            "parley" => self.talk(&p.direct, None),
+            "recruit" => self.recruit(&p.direct),
+            "dismiss" => match self.resolve(&p.direct, false) {
+                Found::One(Ref::Member(i)) if self.st.group[i].role != Role::Pc => {
+                    let id = self.st.group[i].id.clone();
+                    self.dismiss(&id);
+                }
+                _ => self.say("Dismiss whom?".into()),
+            },
+            "order" => self.order(&p.direct),
+            "attack" => {
+                let target = if p.direct.is_empty() {
+                    self.encounters_here()
+                        .into_iter()
+                        .find(|e| {
+                            !self.st.encounters[e].defeated() && self.npc_for_encounter(e).is_none()
+                        })
+                        .map(Ref::Enc)
+                } else {
+                    match self.resolve(&p.direct, false) {
+                        Found::One(r) => Some(r),
+                        _ => None,
+                    }
+                };
+                match target {
+                    Some(Ref::Enc(e)) => {
+                        let surprise = if self.st.encounters[&e].attitude == "unaware" {
+                            "party"
+                        } else {
+                            "none"
+                        };
+                        self.start_combat(&[e], surprise);
+                    }
+                    Some(Ref::Npc(n)) => match sc.npc(&n).and_then(|n| n.encounter.clone()) {
+                        Some(e) => self.start_combat(&[e], "none"),
+                        None => self.say("You can't bring yourself to do that.".into()),
+                    },
+                    Some(_) => self.say("Violence isn't the answer to this one.".into()),
+                    None => self.say("There is nothing here to fight.".into()),
+                }
+            }
+            "flee" => self.say("There is nothing to flee from.".into()),
+            "surrender" => self.say("Nobody here wants your surrender.".into()),
+            "break" => match self.resolve(&p.direct, true) {
+                Found::One(Ref::Obj(id)) if sc.objects[&id].rules.contains_key("unbreakable") => {
+                    self.say("It is far too solid to break.".into())
+                }
+                Found::One(_) => self.say("You can't break that.".into()),
+                _ => self.say("You don't see that here.".into()),
+            },
+            _ => {
+                if self.resolve(&p.direct, false).is_none() && !p.direct.is_empty() {
+                    self.say("You don't see that here.".into());
+                } else {
+                    self.say("Nothing happens.".into());
+                }
+            }
+        }
+    }
+
+    fn examine(&mut self, words: &[String]) {
+        let sc = self.sc.clone();
+        if words.is_empty() {
+            self.describe_scene(false);
+            return;
+        }
+        match self.resolve(words, false) {
+            Found::One(Ref::Obj(id)) => {
+                let o = &sc.objects[&id];
+                let text = self
+                    .st
+                    .descriptions
+                    .get(&id)
+                    .cloned()
+                    .or_else(|| o.description.clone());
+                match text {
+                    Some(t) => {
+                        let s = self.render(&t);
+                        self.say(s);
+                    }
+                    None => self.say(format!("You see nothing special about the {}.", o.name)),
+                }
+                let st = &self.st.object_state[&id];
+                if let Some(open) = st.get("open").and_then(|v| v.as_bool()) {
+                    self.say(format!("It is {}.", if open { "open" } else { "closed" }));
+                }
+            }
+            Found::One(Ref::Npc(id)) => {
+                let name = self.npc_name(&id);
+                let n = sc.npc(&id).unwrap();
+                let what = match &n.character {
+                    Some(c) => {
+                        let d = &sc.characters[c];
+                        format!(
+                            "{name}, {} ({}).",
+                            d.occupation.as_deref().unwrap_or("villager"),
+                            if d.role == Role::Hireling {
+                                "could be hired"
+                            } else {
+                                "could follow you"
+                            }
+                        )
+                    }
+                    None => format!("{name}."),
+                };
+                self.say(what);
+                if !n.topics.is_empty() {
+                    let topics: Vec<String> = n
+                        .topics
+                        .keys()
+                        .filter(|k| *k != "_default")
+                        .map(|k| k.replace('_', " "))
+                        .collect();
+                    if !topics.is_empty() {
+                        self.say(format!("You could ask about: {}.", topics.join(", ")));
+                    }
+                }
+            }
+            Found::One(Ref::Member(i)) => {
+                let m = self.st.group[i].clone();
+                let ab: Vec<String> = m
+                    .abilities
+                    .iter()
+                    .map(|(k, v)| format!("{} {v}", &k[..3]))
+                    .collect();
+                self.say(format!("{} -- {}", roster_line(&m).trim(), ab.join(", ")));
+                if !m.gear.is_empty() {
+                    self.say(format!("Gear: {}.", m.gear.join(", ")));
+                }
+            }
+            Found::One(Ref::Enc(e)) => {
+                let def = &sc.encounters[&e];
+                let es = &self.st.encounters[&e];
+                let alive: Vec<String> = es
+                    .members
+                    .iter()
+                    .filter(|m| m.status == FoeStatus::Alive)
+                    .map(|m| m.name.clone())
+                    .collect();
+                if let Some(t) = &def.description {
+                    let s = self.render(t);
+                    self.say(s);
+                }
+                if alive.is_empty() {
+                    self.say(format!("The {} are no longer a threat.", def.name));
+                } else {
+                    self.say(format!("{} ({}).", capital(&def.name), alive.join(", ")));
+                }
+            }
+            Found::Many(refs) => self.ambiguous(&refs),
+            Found::None => {
+                // Exits can be looked at too.
+                if let Some((tid, _)) = self.match_exit(words) {
+                    let d = sc
+                        .transition(&tid)
+                        .and_then(|t| t.ends.get(&self.st.scene))
+                        .and_then(|e| e.description.clone());
+                    match d {
+                        Some(t) => {
+                            let s = self.render(&t);
+                            self.say(s);
+                        }
+                        None => self.say("A way out.".into()),
+                    }
+                } else {
+                    self.say("You don't see that here.".into());
+                }
+            }
+        }
+    }
+
+    fn inventory(&mut self) {
+        let sc = self.sc.clone();
+        let items: Vec<String> = self
+            .carried_objects()
+            .iter()
+            .map(|id| sc.objects[id].name.clone())
+            .collect();
+        if items.is_empty() {
+            self.say("The group carries nothing of note.".into());
+        } else {
+            self.say(format!("The group carries: {}.", items.join(", ")));
+        }
+        let lines: Vec<String> = self
+            .st
+            .group
+            .iter()
+            .filter(|m| !m.gear.is_empty())
+            .map(|m| format!("  {}: {}", m.name, m.gear.join(", ")))
+            .collect();
+        for l in lines {
+            self.say(l);
+        }
+        if self.st.light_on && self.has_light_source() {
+            self.say("A light is burning.".into());
+        }
+    }
+
+    fn status(&mut self) {
+        let c = self.st.clock();
+        self.say(format!("It is {c}. Marching order:"));
+        let lines: Vec<String> = self
+            .st
+            .group
+            .iter()
+            .enumerate()
+            .map(|(i, m)| format!("{}.{}", i + 1, roster_line(m)))
+            .collect();
+        for l in lines {
+            self.say(l);
+        }
+    }
+
+    /// An exit from here matching a direction or the words of its end.
+    pub(super) fn match_exit(&self, words: &[String]) -> Option<(String, String)> {
+        let sc = &self.sc;
+        let dir = (words.len() == 1).then(|| direction(&words[0])).flatten();
+        for (tid, to) in self.exits() {
+            let t = sc.transition(&tid)?;
+            let end = t.ends.get(&self.st.scene);
+            if let (Some(d), Some(end)) = (dir, end)
+                && end.direction.as_deref() == Some(d)
+            {
+                return Some((tid, to));
+            }
+        }
+        if dir.is_some() {
+            return None;
+        }
+        for (tid, to) in self.exits() {
+            let t = sc.transition(&tid)?;
+            let mut names: Vec<String> = t
+                .ends
+                .get(&self.st.scene)
+                .map(|e| e.words.clone())
+                .unwrap_or_default();
+            if let Some(s) = sc.scene(&to) {
+                names.extend(tokenize(&s.name));
+                names.push(to.clone());
+            }
+            let names: Vec<&str> = names.iter().map(|n| sc.canonical(n)).collect();
+            if !words.is_empty()
+                && words.iter().all(|w| {
+                    names.contains(&sc.canonical(w))
+                        || singular(w).is_some_and(|s| names.contains(&sc.canonical(s)))
+                })
+            {
+                return Some((tid, to));
+            }
+        }
+        None
+    }
+
+    fn go(&mut self, words: &[String]) {
+        let sc = self.sc.clone();
+        if words.is_empty() {
+            self.say("Go where?".into());
+            return;
+        }
+        let Some((tid, to)) = self.match_exit(words) else {
+            self.say("You can't go that way.".into());
+            return;
+        };
+        let t = sc.transition(&tid).unwrap();
+        if let Some(req) = &t.requires
+            && !self.eval(req, &mut EvalCtx::default())
+        {
+            self.say("You can't go that way right now.".into());
+            return;
+        }
+        if let Some(b) = &t.barrier {
+            let open = self
+                .st
+                .object_state
+                .get(b)
+                .and_then(|s| s.get("open"))
+                .and_then(|v| v.as_bool());
+            if open == Some(false) {
+                self.say(format!("The {} is closed.", sc.objects[b].name));
+                return;
+            }
+        }
+        let from = self.st.scene.clone();
+        self.fire(Event::new(EventKind::Leave).scene(&from).via(Some(&tid)));
+        if self.st.ended.is_some() || self.st.mode == Mode::Combat {
+            return;
+        }
+        self.enter_scene(&to, Some(&tid));
+        self.advance(t.minutes);
+    }
+
+    fn take(&mut self, words: &[String]) {
+        let sc = self.sc.clone();
+        match self.resolve(words, false) {
+            Found::One(Ref::Obj(id)) => {
+                if self.st.carried(&id) {
+                    self.say("You already have that.".into());
+                } else if !sc.objects[&id].portable {
+                    self.say("You can't take that.".into());
+                } else {
+                    self.give_to_group(&id);
+                    self.say(format!("Taken: {}.", sc.objects[&id].name));
+                    self.fire(Event::new(EventKind::Take).object(&id));
+                    self.advance(1);
+                }
+            }
+            Found::One(_) => self.say("You can't take that.".into()),
+            Found::Many(refs) => self.ambiguous(&refs),
+            Found::None if words.is_empty() => self.say("Take what?".into()),
+            Found::None => self.say("You don't see that here.".into()),
+        }
+    }
+
+    fn drop_item(&mut self, words: &[String]) {
+        let sc = self.sc.clone();
+        match self.resolve(words, true) {
+            Found::One(Ref::Obj(id)) if self.st.carried(&id) => {
+                self.st
+                    .object_loc
+                    .insert(id.clone(), Loc::Scene(self.st.scene.clone()));
+                self.say(format!("Dropped: {}.", sc.objects[&id].name));
+                self.fire(Event::new(EventKind::Drop).object(&id));
+            }
+            Found::Many(refs) => self.ambiguous(&refs),
+            _ => self.say("You don't have that.".into()),
+        }
+    }
+
+    /// Searching: one perception roll by the best searcher against every
+    /// hidden thing found through the searched object (or the whole scene).
+    fn search(&mut self, words: &[String]) {
+        let sc = self.sc.clone();
+        let targets: Vec<String> = if words.is_empty() {
+            self.scene_objects()
+        } else {
+            match self.resolve(words, true) {
+                Found::One(Ref::Obj(id)) => vec![id],
+                Found::Many(refs) => {
+                    self.ambiguous(&refs);
+                    return;
+                }
+                _ => {
+                    self.say("You don't see that here.".into());
+                    return;
+                }
+            }
+        };
+        let here = Loc::Scene(self.st.scene.clone());
+        let mut hidden: Vec<(String, String, i32)> = Vec::new();
+        for (id, o) in &sc.objects {
+            if let Some(h) = &o.hidden
+                && targets.contains(&h.find)
+                && self.st.object_loc.get(id) == Some(&here)
+                && !self.st.revealed.contains(id)
+            {
+                hidden.push((id.clone(), o.name.clone(), h.dc));
+            }
+        }
+        for t in &sc.transitions {
+            if let Some(h) = &t.hidden {
+                let touches = t.from == self.st.scene || t.to == self.st.scene;
+                if touches && targets.contains(&h.find) && !self.st.revealed.contains(&t.id) {
+                    hidden.push((t.id.clone(), "a hidden way".into(), h.dc));
+                }
+            }
+        }
+        // [A] perception die by sight: d20 in light, d16 by infravision, d10 by touch.
+        let die = match self.sense() {
+            crate::scenario::Sense::Light => 20,
+            crate::scenario::Sense::Infravision => 16,
+            crate::scenario::Sense::Touch => 10,
+        };
+        let Some(best) = self
+            .active_up()
+            .into_iter()
+            .max_by_key(|i| (self.st.group[*i].modifier("Personality"), -(*i as i32)))
+        else {
+            return;
+        };
+        let (name, m) = (
+            self.st.group[best].name.clone(),
+            self.st.group[best].modifier("Personality"),
+        );
+        let roll = self.rng.die(die);
+        self.say(format!(
+            "{name} searches carefully. (d{die} {roll}{m:+} = {})",
+            roll + m
+        ));
+        let mut found = Vec::new();
+        for (id, label, dc) in hidden {
+            if roll + m >= dc {
+                self.st.revealed.insert(id);
+                found.push(label);
+            }
+        }
+        if found.is_empty() {
+            self.say("You find nothing new.".into());
+        } else {
+            self.say(format!("You find: {}.", found.join(", ")));
+        }
+        self.advance(10);
+    }
+
+    fn open_close(&mut self, words: &[String], open: bool) {
+        let sc = self.sc.clone();
+        match self.resolve(words, true) {
+            Found::One(Ref::Obj(id)) => {
+                let st = self.st.object_state.get(&id).cloned().unwrap_or_default();
+                let Some(is_open) = st.get("open").and_then(|v| v.as_bool()) else {
+                    self.say(format!(
+                        "You can't {} that.",
+                        if open { "open" } else { "close" }
+                    ));
+                    return;
+                };
+                let locked = st.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
+                if open && locked {
+                    self.say("It's locked.".into());
+                } else if is_open == open {
+                    self.say(format!(
+                        "It's already {}.",
+                        if open { "open" } else { "closed" }
+                    ));
+                } else {
+                    self.st
+                        .object_state
+                        .entry(id.clone())
+                        .or_default()
+                        .insert("open".into(), serde_json::Value::Bool(open));
+                    self.say(format!(
+                        "You {} the {}.",
+                        if open { "open" } else { "close" },
+                        sc.objects[&id].name
+                    ));
+                    self.advance(1);
+                }
+            }
+            Found::Many(refs) => self.ambiguous(&refs),
+            _ => self.say("You don't see that here.".into()),
+        }
+    }
+
+    fn talk(&mut self, who: &[String], topic: Option<&[String]>) {
+        let sc = self.sc.clone();
+        let target = if who.is_empty() {
+            let here = self.npcs_here();
+            if here.len() == 1 {
+                Found::One(Ref::Npc(here[0].clone()))
+            } else {
+                Found::None
+            }
+        } else {
+            self.resolve(who, false)
+        };
+        let npc_id = match target {
+            Found::One(Ref::Npc(n)) => n,
+            Found::One(Ref::Member(i)) => {
+                let id = self.st.group[i].id.clone();
+                if sc.npc(&id).is_none() {
+                    self.say(format!("{} has nothing to add.", self.st.group[i].name));
+                    return;
+                }
+                id
+            }
+            Found::One(Ref::Enc(e)) => {
+                self.parley_encounter(&e);
+                return;
+            }
+            Found::Many(refs) => {
+                self.ambiguous(&refs);
+                return;
+            }
+            _ => {
+                self.say("There's nobody here by that name.".into());
+                return;
+            }
+        };
+        let npc = sc.npc(&npc_id).unwrap();
+        let name = self.npc_name(&npc_id);
+        let key = match topic {
+            None => {
+                let topics: Vec<String> = npc
+                    .topics
+                    .keys()
+                    .filter(|k| *k != "_default")
+                    .map(|k| k.replace('_', " "))
+                    .collect();
+                if let Some(t) = npc.topics.get("_default").and_then(|t| t.text.clone()) {
+                    let s = self.render(&t);
+                    self.say(s);
+                }
+                if !topics.is_empty() {
+                    self.say(format!(
+                        "(You could ask {name} about: {}.)",
+                        topics.join(", ")
+                    ));
+                }
+                self.advance(1);
+                return;
+            }
+            Some(words) => {
+                let joined = words.join("_");
+                let words_c: Vec<&str> = words.iter().map(|w| sc.canonical(w)).collect();
+                npc.topics
+                    .keys()
+                    .find(|k| {
+                        **k == joined
+                            || k.split('_').all(|kw| {
+                                words_c.contains(&sc.canonical(kw))
+                                    || words.iter().any(|w| singular(w) == Some(kw))
+                            })
+                            || words_c.contains(&sc.canonical(k))
+                    })
+                    .cloned()
+                    .or_else(|| {
+                        npc.topics
+                            .contains_key("_default")
+                            .then(|| "_default".to_string())
+                    })
+            }
+        };
+        match key {
+            Some(k) => {
+                let t = npc.topics[&k].clone();
+                if let Some(text) = &t.text {
+                    let s = self.render(text);
+                    self.say(s);
+                }
+                self.run_effects(&t.effects);
+                self.fire(Event::new(EventKind::Talk).topic(&k));
+            }
+            None => self.say(format!("{name} has nothing to say about that.")),
+        }
+        self.advance(1);
+    }
+
+    fn recruit(&mut self, words: &[String]) {
+        let sc = self.sc.clone();
+        let npcs: Vec<Ref> = self.npcs_here().into_iter().map(Ref::Npc).collect();
+        let target = match self.pick(words, npcs) {
+            Found::None => self.resolve(words, false),
+            found => found,
+        };
+        let npc_id = match target {
+            Found::One(Ref::Npc(n)) => n,
+            Found::One(Ref::Member(i)) => {
+                let n = self.st.group[i].name.clone();
+                self.say(format!("{n} is already with you."));
+                return;
+            }
+            _ => {
+                self.say("Recruit whom?".into());
+                return;
+            }
+        };
+        let name = self.npc_name(&npc_id);
+        let Some(r) = sc.npc(&npc_id).and_then(|n| n.recruit.clone()) else {
+            self.say(format!("{name} won't join you."));
+            return;
+        };
+        if let Some(c) = &r.cond
+            && !self.eval(c, &mut EvalCtx::default())
+        {
+            self.say(format!("{name} isn't ready to go with you yet."));
+            return;
+        }
+        let count = self.st.group.iter().filter(|m| m.role == r.role).count() as u32;
+        let max = match r.role {
+            Role::Hireling => sc.party.hirelings.as_ref().and_then(|h| h.max).or(Some(2)),
+            Role::Follower => sc.party.followers.as_ref().and_then(|f| f.max),
+            Role::Pc => Some(0),
+        };
+        if max.is_some_and(|m| count >= m) {
+            self.say(format!(
+                "The group already has as many {}s as it can lead.",
+                if r.role == Role::Hireling {
+                    "hireling"
+                } else {
+                    "follower"
+                }
+            ));
+            return;
+        }
+        self.join(&npc_id, r.role);
+        self.advance(1);
+    }
+
+    fn order(&mut self, words: &[String]) {
+        if words.is_empty() {
+            self.status();
+            return;
+        }
+        let (who, pos) = match words.last().map(|w| w.as_str()) {
+            Some("first" | "front" | "lead" | "leader") => (&words[..words.len() - 1], 0usize),
+            Some("last" | "rear" | "back") => (&words[..words.len() - 1], usize::MAX),
+            _ => {
+                self.say("Order whom where? (order <name> first|last)".into());
+                return;
+            }
+        };
+        match self.resolve(who, false) {
+            Found::One(Ref::Member(i)) => {
+                let m = self.st.group.remove(i);
+                let name = m.name.clone();
+                if pos == 0 {
+                    self.st.group.insert(0, m);
+                    self.say(format!("{name} takes the lead."));
+                } else {
+                    self.st.group.push(m);
+                    self.say(format!("{name} moves to the rear."));
+                }
+            }
+            _ => self.say("No one in the group by that name.".into()),
+        }
+    }
+}
+
+impl Found {
+    fn is_none(&self) -> bool {
+        matches!(self, Found::None)
+    }
+}

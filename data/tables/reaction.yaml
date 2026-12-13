@@ -1,0 +1,22 @@
+# Reaction roll for encounters (docs/design.md 10.2): old-school D&D B/X
+# (Moldvay Basic, 1981). Roll 2d6 + the leader's Personality modifier, nothing
+# else. Used for random and scripted encounters unless the adventure fixes the
+# group's attitude. Adventures cannot add modifiers to the roll.
+die: 2d6
+ability: Personality
+entries:
+  - max: 2
+    attitude: hostile
+    text: They attack at once.
+  - {min: 3, max: 5, attitude: unfriendly, text: "They are unfriendly and may attack: linger, and they will."}
+  - {min: 6, max: 8, attitude: uncertain, text: They hold back and watch, uncertain what to make of you.}
+  - {min: 9, max: 11, attitude: indifferent, text: "They are wary but willing to talk, or to let you pass."}
+  - min: 12
+    attitude: friendly
+    text: They seem glad of you, even eager.
+# Talking with an unfriendly, uncertain or indifferent group rerolls the
+# reaction, up to this many times per group. The Judge may add an offer
+# modifier for gifts, threats or good words, within this range.
+parley:
+  max_rolls: 2
+  offer_modifier: [-2, 2]
