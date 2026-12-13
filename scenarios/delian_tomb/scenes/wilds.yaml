@@ -31,7 +31,7 @@ scenes:
               the gaps with dead leaves, then tie it all into a fat bundle.
               Hobb takes it, lashes it on top of the rope and sack, and waves
               off any offer of help.
-            do: [{give_item: kindling}]
+            do: [{give_item: {object: kindling, to: porter}}]
           - verbs: [gather, collect, take, pick, bundle, get]
             if: {not: {has_item: kindling}}
             minutes: 10
@@ -210,6 +210,7 @@ objects:
     nouns: [kindling, bundle, tinder, wood, firewood, fuel]
     adjectives: [dry, dead]
     portable: true
+    slots: 2                   # bulky (spec 7.2)
     description: >-
       Dead birch branches, dry brambles and leaves, tied in a bundle. It
       would catch from a single spark.

@@ -153,11 +153,12 @@ impl Game {
         let name = m.name.clone();
         let ability = ability_name(ability).unwrap_or("Luck");
         let modifier = m.modifier(ability);
-        let roll = self.rng.die(20);
+        let die = self.check_die(i, ability);
+        let roll = self.rng.die(die);
         let total = roll + modifier;
         let ok = total >= dc;
         self.say(format!(
-            "({name}, {ability} check: d20 {roll}{modifier:+} = {total} vs DC {dc}, {})",
+            "({name}, {ability} check: d{die} {roll}{modifier:+} = {total} vs DC {dc}, {})",
             if ok { "success" } else { "failure" }
         ));
         ok

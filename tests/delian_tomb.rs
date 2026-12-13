@@ -38,7 +38,7 @@ const TO_THE_KNOLL: &[&str] = &[
     "recruit brannoc",
     "recruit wenna",
     "recruit tam",
-    "take torches",
+    "pc1, take torches",
     "e",
     "put out the burning barn",
     "w",

@@ -38,6 +38,7 @@ creatures:
         nouns: [whistle]
         adjectives: [brass]
         portable: true
+        slots: 0
         description: A brass whistle on a thong. The patrol answers to it.
 
   bugbear:
@@ -63,6 +64,7 @@ creatures:
         adjectives: [rusty, small, padlock]
         material: iron
         portable: true
+        slots: 0
         rules: {key: true}
         description: A small rusty key on a loop of gut.
       - id: grusk_purse
@@ -70,6 +72,7 @@ creatures:
         nouns: [purse, pouch]
         adjectives: [fur]
         portable: true
+        slots: 0
         description: A purse of rat fur holding 22 silver and a garnet worth 10 more.
 
   delian_dead:

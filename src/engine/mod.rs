@@ -8,6 +8,7 @@ mod actions;
 mod combat;
 mod cond;
 mod effects;
+mod load;
 pub mod state;
 mod time;
 
@@ -167,6 +168,7 @@ impl Game {
             ended: None,
             morale_done: BTreeSet::new(),
             death_in_area: false,
+            pending: None,
         };
         Game {
             sc,
@@ -295,8 +297,8 @@ impl Game {
 
     fn has_light_source(&self) -> bool {
         let sc = &self.sc;
-        self.st.object_loc.iter().any(|(id, loc)| {
-            *loc == Loc::Group
+        self.st.object_loc.keys().any(|id| {
+            self.st.carried(id)
                 && sc.objects[id]
                     .rules
                     .get("light_source")
@@ -391,9 +393,9 @@ impl Game {
     fn carried_objects(&self) -> Vec<String> {
         self.st
             .object_loc
-            .iter()
-            .filter(|(_, loc)| **loc == Loc::Group)
-            .map(|(id, _)| id.clone())
+            .keys()
+            .filter(|id| self.st.carried(id))
+            .cloned()
             .collect()
     }
 

@@ -433,4 +433,5 @@ objects:
     nouns: [coins, offerings, ring, beads]
     adjectives: [old, green]
     portable: true
+    slots: 0
     description: A handful of green copper, a few beads and a rusted ring. Worth perhaps 3 silver.
