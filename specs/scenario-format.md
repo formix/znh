@@ -448,11 +448,17 @@ DCC itself has no 2d6 morale; dcc_judge already uses the old-school 2d6 check
 | Scenario modifiers (`morale_modifiers` on the scene or encounter) | any |
 
 - **When:**
-  - before the **first encounter of each area** (dungeon), each follower
-    checks before the fight or talk begins;
-  - when an active member drops to 0 hp **[A]**;
-  - when the follower is caught by a trap **[A]**;
-  - when every active member is down: no roll, all followers flee.
+  - **Entering a dungeon:** each time the group enters a dungeon (an
+    `area`), the first encounter met inside triggers one check per follower,
+    before the fight or talk begins. Later encounters in the same visit don't.
+  - **After that, the old-school triggers**, as in dcc_judge design 9.7,
+    applied to the group. Each fires once per dungeon visit, and triggers set
+    off by the same event make one check:
+    - the first death in the group;
+    - half or more of the active members down;
+    - the group leader down;
+    - the follower itself caught by a trap (unexpectedly great danger) **[A]**.
+  - When every active member is down there is no roll: all followers flee.
 - **Failure:** the follower bolts. It leaves the group and runs to the last
   safe scene the group passed through, where it waits and can be recruited
   again once the group returns. **[A]**
