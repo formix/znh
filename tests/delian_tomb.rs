@@ -357,7 +357,7 @@ fn the_dead_wood_gives_one_bundle_at_a_time() {
 }
 
 #[test]
-fn the_barrow_slopes_open_after_the_first_tomb_room_and_give_kindling() {
+fn the_barrow_slopes_are_always_open_and_give_kindling() {
     let mut g = Game::new(scenario(), 4);
     g.start();
     // Skip the wood's kindling this time.
@@ -365,11 +365,9 @@ fn the_barrow_slopes_open_after_the_first_tomb_room_and_give_kindling() {
     play(&mut g, "n");
     assert_eq!(g.st.scene, "gallows_knoll");
     play(&mut g, "attack goblins");
-    // Not before the group has been inside.
+    // Open from the start, before anyone has been inside.
     let look = g.command("look").join("\n");
-    assert!(!look.contains("scrub and thorn"), "{look}");
-    g.command("e");
-    assert_eq!(g.st.scene, "gallows_knoll");
+    assert!(look.contains("scrub and thorn"), "{look}");
     play(&mut g, "d");
     assert_eq!(g.st.scene, "antechamber");
     assert!(

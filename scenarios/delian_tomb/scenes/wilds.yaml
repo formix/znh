@@ -81,7 +81,8 @@ scenes:
     description: >-
       Wind-flattened grass and a ring of fallen standing stones. Carved
       lintels frame a dark doorway in the side of the hill; a stair goes down
-      into it. The birch wood lies south.
+      into it. The birch wood lies south; east, scrub and thorn cover the
+      back of the hill.
     encounters: [{encounter: patrol}]
     objects:
       - id: knoll_fire
@@ -182,7 +183,6 @@ transitions:
     from: gallows_knoll
     to: barrow_slopes
     minutes: 10
-    hidden: true                 # revealed once the group has entered the tomb
     ends:
       gallows_knoll: {direction: east, words: [slope, slopes, scrub, thorn, back], description: "East, round the back of the hill, scrub and thorn."}
       barrow_slopes: {direction: west, words: [hilltop, knoll, crown, tomb, door], description: "West, back up to the hilltop and the tomb door."}

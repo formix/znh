@@ -11,7 +11,7 @@ doorway is a transition. The engine does not read this file. Scale for the tomb:
                      ^
               .-----------.         ;;;;;;;;;;;;;
              /  GALLOWS    \  10min ; BARROW    ;  thorn, dead scrub, kindling
-            |   KNOLL  [D]  |-------; SLOPES    ;  opens after entering the tomb
+            |   KNOLL  [D]  |-------; SLOPES    ;  random encounters
              \  o  o   o   /        ;;;;;;;;;;;;;
               '-----+-----'         fire + patrol (3); [D] = tomb door;
                                     o = fallen standing stones

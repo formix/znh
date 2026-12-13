@@ -21,7 +21,7 @@ flowchart TD
         WOOD <-->|north, 30 min| KNOLL
     end
 
-    subgraph EXT[Tomb exterior: opens once the group has entered the tomb]
+    subgraph EXT[Tomb exterior]
         SLOPES["Barrow Slopes<br/>random encounters<br/>gather kindling"]
     end
 
@@ -37,7 +37,7 @@ flowchart TD
 
     GREEN -->|"north, 60 min<br/>after the raid"| WOOD
     KNOLL -->|"down the stair<br/>patrol beaten or snuck past"| HALL
-    KNOLL <-->|"east, 10 min<br/>after entering the Hall"| SLOPES
+    KNOLL <-->|"east, 10 min"| SLOPES
 
     KNOLL -.->|"patrol not defeated"| AMBUSH[/"move_encounter: patrol joins<br/>the boss fight from behind"/]
     AMBUSH -.-> WATCH

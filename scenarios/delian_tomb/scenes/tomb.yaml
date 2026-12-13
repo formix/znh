@@ -131,12 +131,6 @@ scenes:
           Everything the raiders grabbed in Ashford: two pewter cups, a ham,
           a pair of good boots and a purse of 14 silver.
     triggers:
-      # Only once they have been inside do they think to search the hill
-      # around the tomb (for kindling, among other things).
-      - id: slopes_known
-        on: enter
-        once: true
-        do: [{reveal: knoll_slopes}]
       - id: warband_wakes
         on: enter
         once: true
