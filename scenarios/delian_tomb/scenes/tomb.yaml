@@ -1,0 +1,380 @@
+# Act 3: the tomb of the Delian Order under Gallows Knoll.
+
+scenes:
+  - id: antechamber
+    name: Hall of Offerings
+    lit: false
+    encounters: none
+    front_rank: 3
+    first_visit: >-
+      The stair opens into a square hall that stinks of goblin. Bedrolls of
+      stolen sacking lie everywhere, and the goblins sleeping on them are
+      already scrambling for their spears.
+    description:
+      light: >-
+        A square hall, its walls carved floor to ceiling with armoured knights
+        driving back shapeless, many-limbed things. Above the far doorway runs
+        a long inscription. A brass brazier on three legs stands in the
+        middle of the floor. A passage leaves from the north wall and turns
+        left into the dark.
+      infravision: >-
+        A square room. Something metal and faintly warm stands at its centre.
+        A passage opens in the north wall.
+      touch: >-
+        Cold stone underfoot, scattered with rags. Your hands find carved
+        figures on every wall, and a metal bowl on legs in the middle.
+    groups: [{group: warband}]
+    objects:
+      - id: oath_carving
+        name: carved oath
+        nouns: [oath, inscription, words, writing, letters]
+        adjectives: [carved, long]
+        material: stone
+        rules: {unbreakable: true}
+        description: >-
+          Letters as tall as your hand, worn but legible: "I, who stand here,
+          give my blade, my breath and my name to the watch against the
+          dark, and ask nothing back but to be remembered."
+        interactions:
+          - verbs: [read, study, memorise, memorize, learn]
+            minutes: 1
+            text: You read it through twice. The words stick.
+            do: [{set_flag: knows_oath}]
+      - id: brazier
+        name: brass brazier
+        nouns: [brazier, bowl]
+        adjectives: [brass, green, old]
+        material: brass
+        rules: {container: true, unbreakable: true}
+        description: >-
+          A shallow brass bowl, green with age, on three clawed legs. Old
+          coins, beads and a rusted ring lie in the cold ash: offerings,
+          left long ago. The goblins have not dared touch them.
+        interactions:
+          - verbs: [offer, give, put, leave]
+            minutes: 1
+            text: >-
+              You place your offering in the ash. For a moment the carved
+              knights on the walls seem to stand a little straighter.
+            do: [{set_flag: made_offering}]
+          - verbs: [take, loot, rob]
+            text: >-
+              You scoop up the old coins. Nothing happens. Nothing at all,
+              except that the room feels colder.
+            do:
+              - give_item: brazier_coins
+              - clear_flag: made_offering
+              - set_flag: robbed_offerings
+      - id: bedrolls
+        name: bedrolls
+        nouns: [bedrolls, sacking, rags, beds]
+        adjectives: [stolen, filthy]
+        description: Stolen grain sacks, stuffed with straw and worse.
+      - id: goblin_hoard
+        name: sack of loot
+        nouns: [sack, loot, hoard]
+        adjectives: [lumpy]
+        portable: true
+        hidden: {find: bedrolls, dc: 8}
+        description: >-
+          Everything the raiders grabbed in Ashford: two pewter cups, a ham,
+          a pair of good boots and a purse of 14 silver.
+    triggers:
+      - id: warband_wakes
+        on: enter
+        once: true
+        if: {not: {group_defeated: warband}}
+        do:
+          - start_combat: {groups: [warband], surprise: none}
+
+  - id: blade_hall
+    name: Narrow Passage
+    lit: false
+    encounters: none
+    front_rank: 1
+    description: >-
+      A passage barely wide enough for two, running north and then turning
+      sharply left. The floor is laid with large square flagstones. A long
+      slot runs across the ceiling.
+    objects:
+      - id: flagstones
+        name: flagstones
+        nouns: [floor, flagstones, stones, flags]
+        adjectives: [square, large]
+        rules: {unbreakable: true}
+        description: Big square flags, worn smooth down the middle.
+      - id: ceiling_slot
+        name: slot in the ceiling
+        nouns: [slot, ceiling, groove]
+        adjectives: [long, narrow]
+        rules: {unbreakable: true}
+        description: >-
+          A narrow slot, a hand wide, crossing the ceiling at the bend. The
+          stone around it is scored with fresh scratches.
+      - id: pressure_plate
+        name: loose flagstone
+        nouns: [plate, flagstone, stone, trigger]
+        adjectives: [loose, sunken, pressure]
+        hidden: {find: flagstones, dc: 12, passive: {races: [Dwarf], dc: 15}}
+        state: {jammed: false}
+        description: >-
+          One flag at the bend sits a finger's width lower than the rest.
+          Something under it is waiting to be stepped on.
+        interactions:
+          - verbs: [jam, wedge, block, disarm]
+            if: {check: {ability: Agility, dc: 10, who: best}}
+            minutes: 10
+            text: >-
+              You wedge spikes and a dagger blade under the edges until the
+              flag cannot sink. Overhead, something in the slot ticks and
+              falls still.
+            do: [{set_state: {pressure_plate.jammed: true}}]
+          - verbs: [step, jump, avoid]
+            text: You step carefully over the loose flag.
+            do: [{set_state: {pressure_plate.jammed: true}}]
+    triggers:
+      - id: scything_blade
+        on: leave
+        once: true
+        if: {state: {pressure_plate.jammed: false}}
+        do:
+          - message: >-
+              A flagstone sinks with a click. A rusted blade the length of a
+              man sweeps out of the ceiling slot in a whistling arc!
+          - damage: {who: each, dice: 1d8, check: {ability: Agility, dc: 12}}
+          - loud: true
+          - set_state: {pressure_plate.jammed: true}
+
+  - id: statue_chamber
+    name: Chamber of the Watcher
+    lit: false
+    encounters: none
+    front_rank: 3
+    first_visit: >-
+      A long chamber. At its far end, on a stepped dais, a stone knight twice
+      the height of a man kneels with a sword across its knees. In front of
+      the dais, something huge and hairy unfolds from a crouch. A crude cage
+      of lashed branches sits beside it, and in the cage a small girl stops
+      crying and stares at you.
+    description: >-
+      A long, high chamber. The kneeling stone knight fills the far end,
+      raised on a dais of three steps. Words are cut into the top step.
+      Gnawed bones and a crude cage of branches lie in front of it. The
+      passage back is to the south.
+    groups: [{group: boss}, {group: pip_group}]
+    objects:
+      - id: watcher_statue
+        name: kneeling statue
+        nouns: [statue, knight, watcher]
+        adjectives: [stone, kneeling, huge]
+        material: stone
+        rules: {unbreakable: true}
+        description: >-
+          The knight's face is worn smooth but its hands are perfect: they
+          rest on the sword, palms open, as if offering it. Behind the
+          statue, the wall is one great slab without a single carving.
+        interactions:
+          - verbs: [swear, recite, pledge, say, speak]
+            if: {flag: knows_oath}
+            minutes: 1
+            text: >-
+              You speak the oath from the hall of offerings, and at the end
+              you give your own name. Stone grinds on stone. Behind the
+              statue, the blank slab sinks into the floor.
+            do:
+              - set_flag: oath_sworn
+              - reveal: watcher_door
+              - set_state: {back_slab.open: true}
+          - verbs: [swear, recite, pledge, say, speak]
+            if: {not: {flag: knows_oath}}
+            text: >-
+              You say what words come to you. The statue does not answer.
+              Perhaps it wants words of its own.
+      - id: dais_words
+        name: words on the dais
+        nouns: [words, step, inscription, writing, riddle]
+        adjectives: [top, cut]
+        rules: {unbreakable: true}
+        description: >-
+          "To keep it, you must first give it to me." The letters match the
+          ones in the hall of offerings.
+      - id: back_slab
+        name: blank slab
+        nouns: [slab, wall, door]
+        adjectives: [blank, great, smooth]
+        material: stone
+        rules: {unbreakable: true}
+        state: {open: false, locked: true}
+        hidden: {find: watcher_statue, dc: 12, passive: {races: [Dwarf, Elf], dc: 15}}
+        description: >-
+          A seam, fine as a hair, runs round the slab behind the statue. A
+          tiny keyhole sits low in one corner, stuffed with old wax.
+        interactions:
+          - verbs: [pick, unlock]
+            if: {check: {ability: Agility, dc: 15, who: best}}
+            minutes: 10
+            text: >-
+              You dig out the wax and work the old lock for a long time.
+              Finally it gives, and the slab rolls aside on hidden rollers.
+            do:
+              - set_state: {back_slab.open: true, back_slab.locked: false}
+              - reveal: watcher_door
+      - id: branch_cage
+        name: branch cage
+        nouns: [cage, branches]
+        adjectives: [crude, lashed]
+        material: wood
+        state: {locked: true}
+        description: Branches lashed with gut and closed with a rusty padlock.
+        interactions:
+          - verbs: [break, smash, force]
+            if: {check: {ability: Strength, dc: 12, who: best}}
+            minutes: 1
+            text: The lashings snap and the side of the cage falls away.
+            do:
+              - set_state: {branch_cage.locked: false}
+              - set_flag: pip_freed
+              - recruit: pip
+          - verbs: [unlock, open]
+            if: {has_item: cage_key}
+            text: The padlock springs open. Pip scrambles out and grabs your hand.
+            do:
+              - set_state: {branch_cage.locked: false}
+              - set_flag: pip_freed
+              - recruit: pip
+    triggers:
+      - id: boss_fight
+        on: enter
+        once: true
+        if: {group_defeated: patrol}
+        do:
+          - message: >-
+              "Mine," the brute growls, and lifts a spiked club. "Statue's
+              mine. Child's mine. Out!"
+          - start_combat: {groups: [boss], surprise: none}
+      - id: boss_fight_ambush
+        on: enter
+        once: true
+        if: {not: {group_defeated: patrol}}
+        do:
+          - message: >-
+              "Mine," the brute growls, and lifts a spiked club. Behind you,
+              feet slap on stone: the goblins from the hilltop fire have
+              followed you down.
+          - start_combat: {groups: [boss, patrol], surprise: party}
+
+  - id: burial_chamber
+    name: Tomb of the Delian Knights
+    lit: false
+    encounters: none
+    front_rank: 2
+    first_visit: >-
+      Dry, still air that has not moved in centuries. Your light picks out
+      stone coffins along both walls, and one larger one on a plinth at the
+      end of the room.
+    description: >-
+      A low vault. Four plain sarcophagi line the walls, each lid carved with
+      a sword and a sun. At the far end, on a plinth, a great sarcophagus
+      bears the effigy of a knight whose hands are folded over a real sword
+      of dark steel. The way out is through the open slab to the south.
+    groups: [{group: delian_dead}]
+    objects:
+      - id: great_sarcophagus
+        name: great sarcophagus
+        nouns: [sarcophagus, coffin, effigy, tomb]
+        adjectives: [great, large, stone]
+        material: stone
+        rules: {unbreakable: true}
+        description: >-
+          The effigy is of a woman in plate, her face stern and calm. The
+          sword on her breast is not stone but true steel, untouched by rust.
+        interactions:
+          - verbs: [take, lift, claim]
+            with: delian_sword
+            if: {flag: oath_sworn}
+            minutes: 1
+            text: >-
+              As you lift the sword, the lids of the four smaller coffins
+              grind aside. Bony hands rise, each holding a sword in salute,
+              and sink again. The lids close. You have been remembered.
+            do:
+              - give_item: delian_sword
+              - set_flag: sword_taken
+          - verbs: [take, lift, claim, open]
+            with: delian_sword
+            if: {not: {flag: oath_sworn}}
+            minutes: 1
+            text: >-
+              The sword comes free. Behind you, four stone lids crash to the
+              floor, and four things in rotted mail climb out.
+            do:
+              - give_item: delian_sword
+              - set_flag: sword_taken
+              - start_combat: {groups: [delian_dead], surprise: none}
+      - id: small_sarcophagi
+        name: stone coffins
+        nouns: [coffins, sarcophagi, lids]
+        adjectives: [plain, small, four]
+        material: stone
+        rules: {unbreakable: true}
+        description: Four plain coffins, their lids carved with a sword and a sun.
+        interactions:
+          - verbs: [open, force, pry, loot]
+            if: {not: {flag: oath_sworn}}
+            minutes: 10
+            text: >-
+              The lid scrapes aside. The knight inside opens its jaw and sits
+              up. So do the others.
+            do:
+              - start_combat: {groups: [delian_dead], surprise: party}
+          - verbs: [open, force, pry, loot]
+            if: {flag: oath_sworn}
+            text: >-
+              Your hand stops on the lid. You swore an oath in this place.
+              You leave them be.
+
+transitions:
+  - id: ante_blade
+    from: antechamber
+    to: blade_hall
+    minutes: 1
+    ends:
+      antechamber: {direction: north, words: [passage, corridor, hall], description: "A narrow passage leads north."}
+      blade_hall:  {direction: south, words: [hall, offerings], description: "Back south to the hall of offerings."}
+
+  - id: blade_statue
+    from: blade_hall
+    to: statue_chamber
+    minutes: 1
+    ends:
+      blade_hall:     {direction: west, words: [bend, chamber], description: "The passage bends left, west, into a larger room."}
+      statue_chamber: {direction: east, words: [passage, corridor], description: "The narrow passage, east."}
+
+  - id: watcher_door
+    from: statue_chamber
+    to: burial_chamber
+    minutes: 1
+    barrier: back_slab
+    hidden: {find: watcher_statue, dc: 12}
+    ends:
+      statue_chamber: {direction: north, words: [slab, opening, door, tomb], description: "The open slab behind the statue."}
+      burial_chamber: {direction: south, words: [slab, opening, out], description: "The opening back to the statue chamber."}
+
+objects:
+  - id: delian_sword
+    name: dark steel sword
+    nouns: [sword, blade, longsword]
+    adjectives: [dark, steel, delian, knight's]
+    material: steel
+    portable: true
+    rules: {weapon: longsword, bonus: 1}
+    description: >-
+      A longsword of dark, faintly rippled steel. A sun is etched where the
+      blade meets the guard. It is lighter than it looks and never seems to
+      dull.
+  - id: brazier_coins
+    name: old coins
+    nouns: [coins, offerings, ring, beads]
+    adjectives: [old, green]
+    portable: true
+    description: A handful of green copper, a few beads and a rusted ring. Worth perhaps 3 silver.

@@ -1,0 +1,188 @@
+# The Delian Tomb (znh test scenario)
+#
+# A personal adaptation of the structure of Matt Colville's starter adventure
+# "The Delian Tomb" (Running the Game, episode 1) for the znh engine.
+# Room order, encounters and the riddle are kept; all text is new, names of
+# villagers are invented, monsters use DCC-style statistics.
+#
+# Files:  scenario.yaml        header, party, NPCs, global triggers, endings
+#         scenes/village.yaml  act 1: the raid and the village
+#         scenes/wilds.yaml    act 2: the night trail and the hill
+#         scenes/tomb.yaml     act 3: the tomb
+#         creatures.yaml       creatures, groups, encounter tables
+#         flow.md              scene flow diagram (Mermaid)
+#         map.md               map of the tomb and the region
+#         NOTES.md             adaptation notes and gaps in the spec
+
+id: delian_tomb
+title: The Delian Tomb
+version: 0
+
+start: {scene: village_green, time: "20:00", light: lit}
+
+party:
+  pcs: {count: 4, level: 0, generate: random}
+  hirelings: {max: 2}
+  followers: {max: null}
+  capacities:
+    tracker: "Reads tracks; the party cannot lose the goblin trail at night."
+
+flags:
+  raid_over: false
+  knows_oath: false        # read the oath carved in the antechamber
+  oath_sworn: false        # opened the hidden door by swearing the oath
+  made_offering: false     # left an offering in the antechamber brazier
+  slipped_past: false      # got past the entrance patrol without a fight
+  pip_freed: false
+  sword_taken: false
+
+counters:
+  goblins_slain: {value: 0}
+
+vocabulary:
+  goblin: [goblins, gobbo, raider, raiders]
+  torch: [brand, firebrand]
+  tomb: [crypt, barrow]
+  pip: [child, girl, kid]
+
+# ---------------------------------------------------------------------------
+# Talking characters. Bodies and stats come from groups in creatures.yaml.
+# ---------------------------------------------------------------------------
+npcs:
+  - id: reeve_odda
+    group: odda_group
+    topics:
+      goblins:
+        text: >-
+          "They came over the north hill, same way the smoke goes. Never had
+          goblins this side of the river in my life."
+      pip:
+        text: >-
+          "Pip Ashdown, the miller's youngest. One of them threw her over its
+          shoulder like a sack of meal. Please. Bring her home."
+        do: [{set_flag: asked_for_pip}]
+      tomb:
+        text: >-
+          "There's an old knight-tomb on Gallows Knoll, past the birch wood.
+          The Delian Order buried their own there, long before the village.
+          Nobody goes up. Nobody had reason to."
+        do: [{set_flag: knows_knoll}]
+      knights:
+        text: >-
+          "Knights who swore to hold back the dark. My grandmother said their
+          oath was carved over their dead, so the dead would remember it."
+      help:
+        text: >-
+          "Take whoever will go with you. Brannoc held a spear for the baron
+          once. And the young ones are braver than they are wise."
+      _default: {text: "Odda wrings her apron. \"Ask me later. Find the girl.\""}
+
+  - id: brannoc
+    group: brannoc_group
+    topics:
+      join:
+        text: >-
+          "Two silver a day and first pick of any steel we find. I'm old, not
+          cheap."
+      _default: {text: "Brannoc grunts and keeps sharpening his spear."}
+    recruit: {as: hireling, if: {flag: raid_over}}
+
+  - id: wenna
+    group: wenna_group
+    topics:
+      tracks:
+        text: >-
+          "Goblins walk heel-first and drag their spears. A blind ox could
+          follow them. I'll show you."
+      _default: {text: "Wenna is already lacing her boots."}
+    recruit: {as: follower, if: {flag: raid_over}}
+
+  - id: tam
+    group: tam_group
+    topics:
+      _default: {text: "Tam holds up two torches. \"I don't fight. I carry light.\""}
+    recruit: {as: follower, if: {flag: raid_over}}
+
+  - id: hobb
+    group: hobb_group
+    topics:
+      _default: {text: "Hobb shoulders a coil of rope and a sack. \"Where to?\""}
+    recruit: {as: follower, if: {flag: barn_saved}}
+
+  - id: pip
+    group: pip_group
+    topics:
+      big_one:
+        text: >-
+          "The big hairy one wanted to give me to the statue. It kept asking
+          the statue questions. The statue never answered."
+      _default: {text: "Pip clings to the nearest sleeve and will not let go."}
+    recruit: {as: follower, if: {flag: pip_freed}}
+
+# ---------------------------------------------------------------------------
+# Global triggers
+# ---------------------------------------------------------------------------
+triggers:
+  - id: count_goblin_dead
+    on: combat_end
+    if: {any: [{group_defeated: raiders}, {group_defeated: patrol}, {group_defeated: warband}]}
+    do: [{add: {goblins_slain: 1}}]
+
+  - id: dawn_warning
+    on: time
+    at: "04:00"
+    if: {not: {flag: pip_freed}}
+    once: true
+    do:
+      - message: >-
+          The sky to the east is turning the colour of dishwater. Whatever the
+          goblins want with the child, they will want it before sunrise.
+
+# ---------------------------------------------------------------------------
+# Endings
+# ---------------------------------------------------------------------------
+endings:
+  - id: pip_home_with_sword
+    on: enter
+    scene: village_green
+    if: {all: [{flag: pip_freed}, {flag: sword_taken}]}
+    ending: true
+    do:
+      - message: >-
+          The whole village is waiting at the green, wrapped in blankets.
+          The miller drops to his knees when he sees Pip. Later, by the
+          fire, Brannoc asks to hold the old knight's sword, and turns it
+          over in his hands for a long time without speaking.
+      - end: pip_home_with_sword
+
+  - id: pip_home
+    on: enter
+    scene: village_green
+    if: {flag: pip_freed}
+    ending: true
+    do:
+      - message: >-
+          The miller runs to meet you halfway across the green. Pip is asleep
+          before he has carried her to the door. The tomb on the knoll keeps
+          its last secret, for now.
+      - end: pip_home
+
+  - id: too_late
+    on: time
+    at: "06:00"
+    if: {not: {flag: pip_freed}}
+    ending: true
+    do:
+      - message: >-
+          Sunrise. Far off on Gallows Knoll a horn blows, and then nothing.
+          When you finally reach the statue chamber it is empty, and the
+          goblin trail leads away north into hills you do not know.
+      - end: too_late
+
+  - id: party_lost
+    on: combat_end
+    outcome: party_down
+    ending: true
+    do:
+      - message: Darkness. The village will wait a long time for news.
+      - end: party_lost

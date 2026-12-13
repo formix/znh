@@ -1,0 +1,118 @@
+# Act 2: the night trail and Gallows Knoll.
+
+scenes:
+  - id: birch_wood
+    name: Birch Wood
+    lit: false
+    encounters: default
+    first_visit: >-
+      Pale trunks close in around you. Somewhere ahead, far too close, a
+      goblin laughs and is hushed.
+    description: >-
+      White birches in the dark, their bark catching any light like bone.
+      The ground is soft and churned. North, the trees thin and the land
+      climbs toward a bald hill.
+    objects:
+      - id: goblin_tracks
+        name: goblin tracks
+        nouns: [tracks, prints, trail, footprints]
+        adjectives: [goblin, muddy]
+        rules: {unbreakable: true}
+        description: >-
+          Dozens of small, splay-toed prints, and a long scuff where something
+          was dragged, then picked up again.
+      - id: pip_ribbon
+        name: blue ribbon
+        nouns: [ribbon]
+        adjectives: [blue, muddy]
+        portable: true
+        hidden: {find: goblin_tracks, dc: 8}
+        description: A child's blue hair ribbon, snagged on a bramble. Pip's, surely.
+    triggers:
+      - id: lost_in_wood
+        on: leave
+        once: true
+        if:
+          all:
+            - {not: {capacity: tracker}}
+            - {not: {check: {ability: Intelligence, dc: 10, who: best}}}
+        do:
+          - message: >-
+              The tracks fork, and fork again, and the birches all look
+              alike. By the time you find the true trail again, a good hour
+              has gone.
+          - advance: 60
+  - id: gallows_knoll
+    name: Gallows Knoll
+    lit: false
+    encounters: none
+    front_rank: 3
+    first_visit: >-
+      The trees give way to a bare, round hill. Near its crown, a stone door
+      stands open in the hillside like a mouth. A small fire burns beside it.
+    description: >-
+      Wind-flattened grass and a ring of fallen standing stones. Carved
+      lintels frame a dark doorway in the side of the hill; a stair goes down
+      into it. The birch wood lies south.
+    groups: [{group: patrol}]
+    objects:
+      - id: knoll_fire
+        name: campfire
+        nouns: [fire, campfire, embers]
+        adjectives: [small]
+        rules: {unbreakable: true}
+        description: A small fire of birch twigs. Bones of something roasted lie in it.
+      - id: tomb_lintel
+        name: carved lintel
+        nouns: [lintel, door, doorway, carving]
+        adjectives: [carved, stone]
+        rules: {unbreakable: true}
+        description: >-
+          Above the doorway, a sun with a sword through it is cut deep into
+          the stone. The goblins have scratched rude pictures around it.
+      - id: standing_stones
+        name: fallen stones
+        nouns: [stones, ring]
+        adjectives: [fallen, standing]
+        rules: {unbreakable: true}
+        description: Toppled stones, waist high. Good cover for anyone creeping uphill.
+        interactions:
+          - verbs: [sneak, creep, hide]
+            if: {not: {group_defeated: patrol}}
+            minutes: 10
+            text: >-
+              Stone to stone, belly to the grass. The goblins at the fire
+              argue over a bone and never look up. You reach the doorway.
+            do:
+              - set_flag: slipped_past
+        # Gap: the spec has no failure branch for a check inside an
+        # interaction's `if`. Intended on failure: "A boot scrapes on stone"
+        # and start_combat {groups: [patrol], surprise: party}.
+    triggers:
+      - id: patrol_spots_you
+        on: enter
+        once: true
+        if: {not: {flag: slipped_past}}
+        do:
+          - message: >-
+              Three goblins squat at the fire by the doorway, spears across
+              their knees. They haven't seen you yet.
+
+transitions:
+  - id: wood_knoll
+    from: birch_wood
+    to: gallows_knoll
+    minutes: 30
+    ends:
+      birch_wood:    {direction: north, words: [hill, knoll, trail], description: "The trail climbs north out of the trees."}
+      gallows_knoll: {direction: south, words: [wood, trees, birches], description: "The birch wood, back down the slope."}
+
+  - id: knoll_stair
+    from: gallows_knoll
+    to: antechamber
+    minutes: 1
+    requires: {any: [{flag: slipped_past}, {group_defeated: patrol}]}
+    ends:
+      gallows_knoll: {direction: down, words: [stair, stairs, doorway, tomb], description: "Worn steps lead down into the hill."}
+      antechamber:   {direction: up,   words: [stair, stairs, out], description: "The stair climbs to the night air."}
+

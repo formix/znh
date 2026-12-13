@@ -1,0 +1,129 @@
+# Act 1: the raid on Ashford and the village.
+
+scenes:
+  - id: village_green
+    name: Ashford Green
+    lit: true
+    safe: false
+    encounters: none
+    front_rank: 3
+    first_visit: >-
+      Midsummer night in Ashford. The bonfire on the green is half built, the
+      ale barrel is half empty, and someone's fiddle stops mid-tune. Screams
+      from the mill lane. Small figures with torches and spears pour between
+      the cottages, cackling, setting thatch alight.
+    description: >-
+      The village green, trampled and scattered with dropped tankards. The
+      unlit bonfire stands in the middle. The Hearth inn is to the west, the
+      mill lane runs north toward the dark line of the birch wood.
+    states:
+      after_raid:
+        description: >-
+          The green is a mess of mud, ash and spilled ale. Villagers huddle by
+          the inn door. Smoke still drifts from the Pellow barn. The mill lane
+          runs north toward the birch wood, where the raiders fled.
+    groups: [{group: raiders}]
+    objects:
+      - id: pellow_barn
+        name: burning barn
+        nouns: [barn, fire, flames, thatch]
+        adjectives: [burning, pellow]
+        material: wood
+        rules: {unbreakable: true}
+        state: {burning: true}
+        description: The Pellow barn. Flames are crawling up one corner of the thatch.
+        interactions:
+          - verbs: [douse, extinguish, quench]
+            if: {all: [{flag: raid_over}, {state: {pellow_barn.burning: true}}]}
+            minutes: 10
+            text: >-
+              You form a bucket line from the well. By the time the last
+              flame hisses out, half the village is soaked and grinning at
+              you. Hobb the carter says he'll go wherever you go.
+            do:
+              - set_state: {pellow_barn.burning: false}
+              - set_description: {pellow_barn: "A blackened corner of thatch, still steaming."}
+              - set_flag: barn_saved
+      - id: dropped_spear
+        name: goblin spear
+        nouns: [spear]
+        adjectives: [goblin, short, crude]
+        material: wood
+        portable: true
+        description: A short spear with a chipped flint head, too short for a person.
+    triggers:
+      - id: raid_begins
+        on: enter
+        once: true
+        do:
+          - start_combat: {groups: [raiders], surprise: none}
+      - id: raid_ends
+        on: combat_end
+        if: {group_defeated: raiders}
+        once: true
+        do:
+          - set_flag: raid_over
+          - set_scene_state: {village_green: after_raid}
+          - message: >-
+              The last raiders flee north up the mill lane, howling. In the
+              quiet that follows, a man starts shouting a name over and over.
+              "Pip! Pip!" The miller's girl is gone. Reeve Odda is waving
+              you over to the inn.
+      - id: raid_ends_fled
+        on: combat_end
+        if: {not: {group_defeated: raiders}}
+        once: true
+        do:
+          - set_flag: raid_over
+          - set_scene_state: {village_green: after_raid}
+          - message: >-
+              The goblins don't chase you. They have what they came for. They
+              stream north up the mill lane with a struggling bundle, and the
+              miller's shouts follow them into the dark.
+
+  - id: the_hearth
+    name: The Hearth
+    lit: true
+    safe: true
+    encounters: none
+    first_visit: >-
+      The inn is crammed with frightened villagers. Someone presses a cup of
+      something hot into your hands before you can refuse.
+    description: >-
+      A low-beamed common room, smoky and warm. Reeve Odda stands by the
+      hearth. Old Brannoc sits near the door with a spear across his knees.
+      Wenna, the shepherd's girl, is lacing her boots; young Tam is wrapping
+      rags around torch staves. The door east leads back to the green.
+    groups:
+      - {group: odda_group}
+      - {group: brannoc_group}
+      - {group: wenna_group}
+      - {group: tam_group}
+      - {group: hobb_group}
+    objects:
+      - id: torch_bundle
+        name: bundle of torches
+        nouns: [torches, bundle, torch]
+        adjectives: [rag, pitch]
+        portable: true
+        rules: {light_source: true}
+        state: {count: 6}
+        description: Six staves wrapped in pitch-soaked rag.
+
+transitions:
+  - id: green_hearth
+    from: village_green
+    to: the_hearth
+    minutes: 1
+    ends:
+      village_green: {direction: west, words: [inn, hearth, door], description: "The Hearth's door stands open, spilling light."}
+      the_hearth:    {direction: east, words: [green, door, out], description: "The door out to the green."}
+
+  - id: green_lane
+    from: village_green
+    to: birch_wood
+    minutes: 60
+    requires: {flag: raid_over}
+    ends:
+      village_green: {direction: north, words: [lane, mill, wood, trail], description: "The mill lane, and beyond it the birch wood."}
+      birch_wood:    {direction: south, words: [village, ashford, home], description: "The lights of Ashford, back south."}
