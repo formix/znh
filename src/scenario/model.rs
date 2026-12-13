@@ -227,7 +227,7 @@ pub struct Branch {
 pub struct Interaction {
     pub id: Option<String>,
     pub verbs: Vec<String>,
-    pub with: Option<String>,
+    pub with: Option<With>,
     #[serde(rename = "if")]
     pub cond: Option<Condition>,
     pub minutes: Option<u32>,
@@ -236,6 +236,29 @@ pub struct Interaction {
     pub effects: Vec<Effect>,
     #[serde(rename = "else")]
     pub otherwise: Option<Branch>,
+}
+
+/// An interaction's second noun (spec 5.3): one object, or any object the
+/// group carries that has a tag (`with: {tag: combustible}`).
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum With {
+    Object(String),
+    Tag(WithTag),
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct WithTag {
+    pub tag: String,
+}
+
+/// `remove: $with` stands for the object an interaction's `with` matched.
+pub const WITH_REF: &str = "$with";
+
+/// `kindling#2` is a copy of `kindling` (spec 5.3 `copies`).
+pub fn base_id(id: &str) -> &str {
+    id.split('#').next().unwrap_or(id)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -255,6 +278,9 @@ pub struct ObjectDef {
     /// Item kinds, matched against what a follower's capacities let it hold.
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Any number of identical copies may exist (spec 5.3).
+    #[serde(default)]
+    pub copies: bool,
     pub hidden: Option<Hidden>,
     #[serde(default)]
     pub rules: BTreeMap<String, Value>,
@@ -557,6 +583,9 @@ pub struct Trigger {
     #[serde(default)]
     pub once: bool,
     pub rearm: Option<Rearm>,
+    /// Shown when the player is about to camp past this time trigger's
+    /// `at` while its `if` holds (spec 7.3).
+    pub warning: Option<String>,
     pub text: Option<Text>,
     #[serde(default, rename = "do")]
     pub effects: Vec<Effect>,

@@ -41,6 +41,7 @@ flags:
 
 counters:
   goblins_slain: {value: 0}   # goblin fights won
+  slope_bundles: {value: 0}   # kindling gathered on the Barrow Slopes (max 2)
 
 vocabulary:
   goblin: [goblins, gobbo, raider, raiders]
@@ -223,6 +224,7 @@ endings:
     at: "06:00"
     if: {not: {flag: pip_freed}}
     ending: true
+    warning: Pip must be freed before sunrise (06:00), or it will be too late.
     do:
       - message: >-
           Sunrise. Far off on Gallows Knoll a horn blows, and then nothing.

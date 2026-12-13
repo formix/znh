@@ -65,18 +65,19 @@ scenes:
           the stone above it; it was meant to burn.
         interactions:
           # Fuel first, so `put kindling in brazier` is not read as an offering.
+          # Anything combustible the group carries will do.
           - verbs: [put, place, stuff, pile, heap, load, fill, feed, fuel]
-            with: kindling
+            with: {tag: combustible}
             if: {state: {brazier.fueled: false}}
             minutes: 1
             text: >-
-              You heap the dry branches, brambles and leaves over the cold
-              ash, careful not to disturb the offerings.
+              You heap it over the cold ash, careful not to disturb the
+              offerings.
             do:
-              - remove: kindling
+              - remove: $with
               - set_state: {brazier.fueled: true}
             else:
-              text: The bowl is already heaped with kindling.
+              text: The bowl is already heaped with fuel.
           - verbs: [light, kindle, ignite, burn]
             if: {state: {brazier.lit: true}}
             text: The brazier is already burning.
@@ -87,7 +88,7 @@ scenes:
                 - {light: lit}         # a burning torch to light it from
             minutes: 1
             text: >-
-              The kindling catches with a crackle and a rush of smoke. Fire
+              The fuel catches with a crackle and a rush of smoke. Fire
               climbs out of the old bronze bowl and light floods the hall.
               High above the far doorway, letters carved as tall as your hand
               leap out of the shadow.
@@ -119,6 +120,7 @@ scenes:
       - id: bedrolls
         name: bedrolls
         nouns: [bedrolls, sacking, rags, beds]
+        tags: [combustible]
         adjectives: [stolen, filthy]
         description: Stolen grain sacks, stuffed with straw and worse.
       - id: goblin_hoard
@@ -281,6 +283,7 @@ scenes:
         nouns: [cage, branches]
         adjectives: [crude, lashed]
         material: wood
+        tags: [combustible]
         state: {locked: true}
         description: Branches lashed with gut and closed with a rusty padlock.
         interactions:

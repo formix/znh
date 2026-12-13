@@ -6,7 +6,7 @@ use super::effects::Event;
 use super::load::Held;
 use super::*;
 use crate::parser::{Parsed, direction, tokenize};
-use crate::scenario::{EventKind, Interaction};
+use crate::scenario::{EventKind, Interaction, With, base_id};
 
 /// Something a noun phrase can name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,7 +26,7 @@ enum Found {
 const HELP: &str = "Commands: look, examine <thing>, take/drop <thing>, give <thing> to <member>, take <thing> from <member>, \
 <member>, take <thing>, inventory, status, search [thing], \
 go <direction or place> (or n, s, e, w, u, d), open/close <thing>, light/douse torch, talk to <someone>, \
-ask <someone> about <topic>, recruit/dismiss <someone>, order <member> first|last, wait [minutes], time, \
+ask <someone> about <topic>, recruit/dismiss <someone>, order <member> first|last, wait [minutes], camp (8 hours), time, \
 attack <foes>; in combat: fight, flee [direction], parley, surrender. Scenario verbs (read, swear, sneak...) work \
 on the things they fit. save [file], load <file> and quit are handled by the command line.";
 
@@ -36,10 +36,25 @@ fn singular(w: &str) -> Option<&str> {
         .or_else(|| w.strip_suffix('s').filter(|s| s.len() > 2))
 }
 
+/// Spec 7.3: a camp lasts 8 hours.
+const CAMP_MINUTES: u32 = 480;
+
 impl Game {
     pub(super) fn run_command(&mut self, input: &str) {
         if self.st.pending.is_some() && self.answer_pending(input) {
             return;
+        }
+        if self.st.pending_camp {
+            self.st.pending_camp = false;
+            let word = input.trim().to_lowercase();
+            if matches!(word.as_str(), "yes" | "y" | "ok" | "sure" | "confirm") {
+                self.camp(true);
+                return;
+            }
+            self.say("You decide not to camp.".into());
+            if matches!(word.as_str(), "no" | "n" | "cancel" | "never mind") {
+                return;
+            }
         }
         // `hobb, take the rope`: an order to one member.
         if let Some((who, rest)) = input.split_once(',')
@@ -189,7 +204,11 @@ impl Game {
                     .filter(|(s, _)| *s == top)
                     .map(|(_, r)| r)
                     .collect();
-                if best.len() == 1 {
+                let copies_of_one = best.iter().all(|r| {
+                    matches!((r, &best[0]), (Ref::Obj(a), Ref::Obj(b)) if base_id(a) == base_id(b))
+                });
+                if best.len() == 1 || copies_of_one {
+                    // Copies are interchangeable: any one will do.
                     Found::One(best.into_iter().next().unwrap())
                 } else {
                     Found::Many(best)
@@ -235,6 +254,30 @@ impl Game {
 
     // -- authored interactions -------------------------------------------------
 
+    /// The object among `ids` that an interaction's `with` stands for. A tag
+    /// matches only things the group carries; if several different kinds of
+    /// thing would fit, nothing is picked (the player must name one).
+    fn bind_with(&self, w: &With, ids: &[String]) -> Option<String> {
+        let fits: Vec<&String> = ids
+            .iter()
+            .filter(|id| match w {
+                With::Object(o) => base_id(id) == o,
+                With::Tag(t) => {
+                    self.st.carried(id)
+                        && self
+                            .sc
+                            .objects
+                            .get(*id)
+                            .is_some_and(|o| o.tags.contains(&t.tag))
+                }
+            })
+            .collect();
+        let first = fits.first()?;
+        fits.iter()
+            .all(|id| base_id(id) == base_id(first))
+            .then(|| (*first).clone())
+    }
+
     fn verb_matches(&self, inter: &Interaction, p: &Parsed) -> bool {
         inter.verbs.iter().any(|v| {
             let v = tokenize(v).join(" ");
@@ -272,7 +315,7 @@ impl Game {
         let mut cands: Vec<Ref> = hosts.iter().cloned().map(Ref::Obj).collect();
         for h in &hosts {
             for i in &sc.objects[h].interactions {
-                if let Some(w) = &i.with
+                if let Some(crate::scenario::With::Object(w)) = &i.with
                     && !cands.contains(&Ref::Obj(w.clone()))
                 {
                     cands.push(Ref::Obj(w.clone()));
@@ -307,24 +350,39 @@ impl Game {
             }
         }
         let two_nouns = !p.direct.is_empty() && !p.indirect.is_empty();
-        let mut found: Vec<(String, usize)> = Vec::new();
+        let named = |id: &str| mentioned.iter().any(|m| base_id(m) == base_id(id));
+        // (host, interaction index, object bound to `with`)
+        let mut found: Vec<(String, usize, Option<String>)> = Vec::new();
         for h in &hosts {
             for (idx, inter) in sc.objects[h].interactions.iter().enumerate() {
                 if !self.verb_matches(inter, p) {
                     continue;
                 }
-                let ok = match &inter.with {
-                    None => mentioned.contains(h),
+                let bound = match &inter.with {
+                    None => named(h).then_some(None),
                     // Two nouns named (`put rags in brazier`): both must be
                     // this host and its `with`, so `put coin in brazier` does
                     // not run the rags interaction.
-                    Some(w) if two_nouns => mentioned.contains(h) && mentioned.contains(w),
-                    Some(w) => {
-                        mentioned.contains(w) || (mentioned.contains(h) && hosts.contains(w))
+                    Some(w) if two_nouns => {
+                        if named(h) {
+                            self.bind_with(w, &mentioned).map(Some)
+                        } else {
+                            None
+                        }
                     }
+                    Some(w) => self
+                        .bind_with(w, &mentioned)
+                        .or_else(|| {
+                            if named(h) {
+                                self.bind_with(w, &hosts)
+                            } else {
+                                None
+                            }
+                        })
+                        .map(Some),
                 };
-                if ok {
-                    found.push((h.clone(), idx));
+                if let Some(b) = bound {
+                    found.push((h.clone(), idx, b));
                 }
             }
         }
@@ -355,17 +413,25 @@ impl Game {
             if by_host.len() == 1 {
                 let h = &by_host[0];
                 for (idx, inter) in sc.objects[h].interactions.iter().enumerate() {
+                    if !self.verb_matches(inter, p) {
+                        continue;
+                    }
                     // An unknown noun never stands for a `with` object:
                     // `put coin` must not feed the kindling to the brazier.
-                    let with_ok = inter.with.as_ref().is_none_or(|w| mentioned.contains(w));
-                    if self.verb_matches(inter, p) && with_ok {
-                        found.push((h.clone(), idx));
+                    match &inter.with {
+                        None => found.push((h.clone(), idx, None)),
+                        Some(w) => {
+                            if let Some(b) = self.bind_with(w, &mentioned) {
+                                found.push((h.clone(), idx, Some(b)));
+                            }
+                        }
                     }
                 }
             }
         }
-        for (h, idx) in found {
+        for (h, idx, bound) in found {
             let inter = sc.objects[&h].interactions[idx].clone();
+            self.with_obj = bound;
             let mut ctx = EvalCtx::default();
             let ok = match &inter.cond {
                 Some(c) => self.eval(c, &mut ctx),
@@ -423,6 +489,7 @@ impl Game {
                 self.say(format!("You wait {n} minutes."));
                 self.advance(n);
             }
+            "camp" => self.camp(false),
             "go" => self.go(&p.direct),
             "take" => self.take(&p.direct, None),
             "drop" => self.drop_item(&p.direct),
@@ -1111,6 +1178,91 @@ impl Game {
     }
 
     /// `<member>, take <item> [from <member>]`.
+    /// Spec 7.3: an 8-hour rest. One combustible thing the group carries
+    /// makes a campfire and burns away; everyone not dead regains 1 hp, 2 by
+    /// a fire. Random encounters go on; a fight cuts the rest short.
+    fn camp(&mut self, confirmed: bool) {
+        if self.st.mode == Mode::Combat {
+            self.say("Not in the middle of a fight!".into());
+            return;
+        }
+        if !confirmed {
+            self.camp_warning();
+            self.st.pending_camp = true;
+            return;
+        }
+        let fuel = self
+            .carried_objects()
+            .into_iter()
+            .find(|id| self.sc.objects[id].tags.iter().any(|t| t == "combustible"));
+        if let Some(f) = &fuel {
+            let name = self.sc.objects[f].name.clone();
+            self.st.object_loc.insert(f.clone(), Loc::Nowhere);
+            self.say(format!(
+                "You make camp and build a campfire with the {name}. The watch is set; the rest of you sleep."
+            ));
+        } else {
+            self.say(
+                "You make camp without a fire. The watch is set; the rest of you sleep, cold."
+                    .into(),
+            );
+        }
+        let start = self.st.now;
+        self.advance(CAMP_MINUTES);
+        if self.st.ended.is_some() {
+            return;
+        }
+        if self.st.mode == Mode::Combat {
+            let m = self.st.now - start;
+            let spent = match m / 60 {
+                0 => format!("{m} minutes"),
+                1 => "an hour".into(),
+                h => format!("{h} hours"),
+            };
+            self.say(format!("Your rest is cut short after {spent}."));
+            return;
+        }
+        self.say("Eight hours later, you break camp.".into());
+        let dice = if fuel.is_some() { "2" } else { "1" };
+        self.run_effects(&[crate::scenario::Effect::Heal(crate::scenario::HealSpec {
+            who: Some(crate::scenario::Who::Word("all".into())),
+            dice: dice.into(),
+        })]);
+    }
+
+    /// Spec 7.3: say how much time a camp costs, and what it would miss.
+    fn camp_warning(&mut self) {
+        let now = self.st.now;
+        let until = now + CAMP_MINUTES;
+        let wake = {
+            let m = until % 1440;
+            format!("{:02}:{:02}", m / 60, m % 60)
+        };
+        let mut lines = vec![format!(
+            "Camping takes 8 hours. It is {}; you would break camp at {wake}.",
+            self.st.clock()
+        )];
+        for t in self.live_triggers() {
+            let (Some(w), Some(at)) = (&t.warning, t.at.as_deref()) else {
+                continue;
+            };
+            let Some(at) = crate::scenario::validate::parse_clock(at) else {
+                continue;
+            };
+            // The next time the clock reads `at`, from now.
+            let next = now - now % 1440 + at + if at <= now % 1440 { 1440 } else { 0 };
+            let holds = match &t.cond {
+                Some(c) => self.eval(c, &mut EvalCtx::default()),
+                None => true,
+            };
+            if t.on == EventKind::Time && next <= until && holds && self.armed(&t) {
+                lines.push(w.clone());
+            }
+        }
+        lines.push("Make camp? (yes/no)".into());
+        self.say(lines.join(" "));
+    }
+
     fn member_order(&mut self, actor: usize, rest: &str) {
         let p = match self.parser.parse(rest) {
             Ok(p) => p,

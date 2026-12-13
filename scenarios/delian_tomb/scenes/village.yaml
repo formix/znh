@@ -29,6 +29,7 @@ scenes:
         nouns: [barn, fire, flames, thatch]
         adjectives: [burning, pellow]
         material: wood
+        tags: [combustible]
         rules: {unbreakable: true}
         state: {burning: true}
         description: The Pellow barn. Flames are crawling up one corner of the thatch.

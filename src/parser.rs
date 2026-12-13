@@ -68,6 +68,10 @@ pub const BUILTIN: &[(&str, &[&str])] = &[
     ("order", &["order", "march", "marching order"]),
     ("wait", &["wait", "rest", "z"]),
     (
+        "camp",
+        &["camp", "make camp", "pitch camp", "sleep", "bed down"],
+    ),
+    (
         "attack",
         &["attack", "hit", "fight", "kill", "strike", "charge"],
     ),

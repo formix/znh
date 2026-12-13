@@ -47,7 +47,7 @@ impl Game {
             }
         }
         if let Some(o) = &c.has_item
-            && !self.st.carried(o)
+            && !self.st.carried(&self.instance_held(o))
         {
             return false;
         }
