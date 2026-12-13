@@ -18,7 +18,7 @@ use crate::dice::Rng;
 use crate::parser::Parser;
 use crate::party::{Member, Status, generate_pc};
 use crate::scenario::validate::parse_clock;
-use crate::scenario::{Home, Role, Scenario, Sense, Text};
+use crate::scenario::{Home, Role, Scenario, Sense, Text, base_id};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -33,6 +33,8 @@ pub struct Game {
     depth: u32,
     /// True while a trap trigger (one with `rearm`) runs its effects.
     trap_context: bool,
+    /// The object an interaction's `with` matched, for `remove: $with`.
+    with_obj: Option<String>,
 }
 
 impl Game {
@@ -169,6 +171,7 @@ impl Game {
             morale_done: BTreeSet::new(),
             death_in_area: false,
             pending: None,
+            pending_camp: false,
         };
         Game {
             sc,
@@ -180,6 +183,7 @@ impl Game {
             journal: Vec::new(),
             depth: 0,
             trap_context: false,
+            with_obj: None,
         }
     }
 
@@ -674,5 +678,52 @@ impl Member {
             Status::Down => "down",
             Status::Dead => "dead",
         }
+    }
+}
+
+impl Game {
+    /// For a `copies` object already somewhere, a fresh copy (`kindling#2`);
+    /// otherwise the object itself.
+    pub(crate) fn instance_for_new(&mut self, id: &str) -> String {
+        let Some(def) = self.sc.objects.get(id) else {
+            return id.to_string();
+        };
+        let placed = !matches!(self.st.object_loc.get(id), None | Some(Loc::Nowhere));
+        if !def.copies || !placed {
+            return id.to_string();
+        }
+        // Reuse a used-up copy before making a new one.
+        let mut n = 2;
+        loop {
+            let cid = format!("{id}#{n}");
+            match (
+                self.sc.objects.contains_key(&cid),
+                self.st.object_loc.get(&cid),
+            ) {
+                (true, None | Some(Loc::Nowhere)) => return cid,
+                (true, _) => n += 1,
+                (false, _) => {
+                    let mut copy = def.clone();
+                    copy.id = cid.clone();
+                    let state: BTreeMap<_, _> = copy.state.clone().into_iter().collect();
+                    Rc::make_mut(&mut self.sc).objects.insert(cid.clone(), copy);
+                    self.st.object_state.insert(cid.clone(), state);
+                    return cid;
+                }
+            }
+        }
+    }
+
+    /// The object, or for a `copies` object, a copy the group carries.
+    pub(crate) fn instance_held(&self, id: &str) -> String {
+        if self.st.carried(id) {
+            return id.to_string();
+        }
+        self.st
+            .object_loc
+            .keys()
+            .find(|k| base_id(k) == id && self.st.carried(k))
+            .cloned()
+            .unwrap_or_else(|| id.to_string())
     }
 }

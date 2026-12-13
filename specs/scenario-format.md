@@ -138,7 +138,8 @@ time.
   material: iron
   portable: true
   slots: 0                         # carry slots (7.2): 1 if left out, 0 tiny, 2+ bulky
-  tags: [key]                      # item kinds a follower's capacity may hold (7.2)
+  tags: [key]                      # item kinds (7.2); `combustible` = burns (fuel, campfire, 7.3)
+  copies: false                    # true: any number of identical copies (below)
   hidden: {find: altar, dc: 10}    # revealed by searching the altar
                                    # `hidden: true`: no search finds it; only a `reveal` effect
   rules: {key: true}               # named engine rules, as in dcc_judge
@@ -178,6 +179,20 @@ brazier`), they must be the host and its `with`; an unknown noun never stands
 for the `with` object, so `put coin in brazier` does not run a `with:
 kindling` interaction. Interactions are tried in order; the first whose `if`
 holds (or that has an `else`) runs.
+
+`with: {tag: combustible}` matches any object with that tag that the group
+carries (`put kindling in brazier`, `put cage in brazier` if someone carried
+it). With only the host named (`fill brazier`), it picks what the group
+carries if all such things are copies of one object; otherwise the player
+must name one. In effects, `remove: $with` removes the object `with`
+matched. **[A]**
+
+**`copies: true`.** `give_item` or `spawn` of an object that is already
+somewhere makes a new, identical copy (ids `kindling#2`, `kindling#3`...;
+copies that were used up are reused). Copies are interchangeable: a command
+naming them picks any one, `has_item: kindling` is true if the group carries
+any, and `remove: kindling` removes one the group carries. Count gathering
+with a counter to limit it. **[A]**
 
 Built-in verbs (take, drop, open, close, unlock, light, search, break, force,
 attack, give, equip...) work on any object whose rules allow them.
@@ -529,6 +544,29 @@ One rule for everyone in the group: each member carries their own load.
   load, and has it again if recruited again. **[A]**
 - A dead or downed member's load stays with them; `take <item> from
   <member>` gets it back, from a dead hireling too.
+
+### 7.3 Camping
+
+`camp` (also `make camp`, `sleep`) is a full rest of 8 hours, outside combat.
+
+- The game first warns how long it takes ("It is 22:01; you would break camp
+  at 06:01"), adds the `warning` of each `time` trigger or ending whose `at`
+  falls before then and whose `if` holds, and asks yes or no.
+- If anyone carries a `combustible` object, the first one found makes a
+  campfire and is used up.
+- Time passes turn by turn: random encounters and timed triggers happen as
+  usual. A fight cuts the rest short, with no healing.
+- An unbroken rest heals every member who is not dead 1 hp (DCC overnight
+  rest), or 2 hp by a campfire. **[A]**
+
+```yaml
+- id: too_late
+  on: time
+  at: "06:00"
+  if: {not: {flag: pip_freed}}
+  ending: true
+  warning: Pip must be freed before sunrise (06:00), or it will be too late.
+```
 
 ## 8. Modes and combat switching
 

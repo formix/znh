@@ -267,7 +267,7 @@ impl V<'_> {
             if i.verbs.is_empty() {
                 self.err(format!("{iat}: no verbs"));
             }
-            if let Some(w) = &i.with {
+            if let Some(crate::scenario::With::Object(w)) = &i.with {
                 self.object(w, &iat);
             }
             if let Some(c) = &i.cond {
@@ -434,6 +434,7 @@ impl V<'_> {
                     ));
                 }
             }
+            Effect::Remove(id) if id == crate::scenario::model::WITH_REF => {}
             Effect::Spawn(id) | Effect::Remove(id) => self.object(id, at),
             Effect::GiveItem(g) => {
                 self.object(g.object(), at);

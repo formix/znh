@@ -37,7 +37,7 @@ pub enum Home {
 }
 
 /// An immutable, merged and validated scenario.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Scenario {
     pub id: String,
     pub title: String,

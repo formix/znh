@@ -16,13 +16,13 @@ flowchart TD
     end
 
     subgraph ACT2[Act 2: The night trail]
-        WOOD["Birch Wood<br/>random encounters<br/>tracker or INT 10, else +60 min<br/>gather kindling"]
+        WOOD["Birch Wood<br/>random encounters<br/>tracker or INT 10, else +60 min<br/>gather kindling (unlimited)"]
         KNOLL["Gallows Knoll<br/>goblin patrol at the fire<br/>(returns every 4 h if it fled)"]
         WOOD <-->|north, 30 min| KNOLL
     end
 
-    subgraph EXT[Tomb exterior: opens once the group has entered the tomb]
-        SLOPES["Barrow Slopes<br/>random encounters<br/>gather kindling"]
+    subgraph EXT[Tomb exterior]
+        SLOPES["Barrow Slopes<br/>random encounters<br/>gather kindling (2 bundles)"]
     end
 
     subgraph ACT3[Act 3: The tomb]
@@ -37,12 +37,12 @@ flowchart TD
 
     GREEN -->|"north, 60 min<br/>after the raid"| WOOD
     KNOLL -->|"down the stair<br/>patrol beaten or snuck past"| HALL
-    KNOLL <-->|"east, 10 min<br/>after entering the Hall"| SLOPES
+    KNOLL <-->|"east, 10 min"| SLOPES
 
     KNOLL -.->|"patrol not defeated"| AMBUSH[/"move_encounter: patrol joins<br/>the boss fight from behind"/]
     AMBUSH -.-> WATCH
 
-    WOOD -.->|"kindling"| FIRE
+    WOOD -.->|"kindling (or any combustible)"| FIRE
     SLOPES -.->|"kindling"| FIRE[/"Brazier lit: hall lit,<br/>oath carving revealed, read oath"/]
     FIRE -.-> HALL
     FIRE -.->|"knows the oath"| WATCH

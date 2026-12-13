@@ -139,6 +139,8 @@ pub struct State {
     pub death_in_area: bool,
     /// A give or take waiting for confirmation (spec 7.2).
     pub pending: Option<Pending>,
+    /// `camp` waiting for a yes or no (spec 7.3).
+    pub pending_camp: bool,
 }
 
 impl State {

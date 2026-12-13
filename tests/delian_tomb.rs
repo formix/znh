@@ -47,6 +47,8 @@ const TO_THE_KNOLL: &[&str] = &[
     "n",
     "search tracks",
     "gather dead wood",
+    // A PC carries it, in case Hobb bolts with it.
+    "take kindling from hobb",
     "n",
 ];
 
@@ -317,7 +319,7 @@ fn the_oath_carving_shows_only_once_the_brazier_burns() {
     // Fuel it, but with no flame.
     g.command("douse torch");
     let out = g.command("put kindling in brazier").join("\n");
-    assert!(out.contains("heap the dry branches"), "{out}");
+    assert!(out.contains("heap it over the cold ash"), "{out}");
     let out = g.command("light brazier").join("\n");
     assert!(out.contains("no flame"), "{out}");
     assert!(g.command("read oath").join("\n").contains("don't see"));
@@ -342,34 +344,40 @@ fn the_oath_carving_shows_only_once_the_brazier_burns() {
 }
 
 #[test]
-fn the_dead_wood_gives_one_bundle_at_a_time() {
+fn the_wood_gives_as_many_bundles_as_you_gather() {
     let mut g = Game::new(scenario(), 2);
     g.start();
-    run(&mut g, &TO_THE_KNOLL[..TO_THE_KNOLL.len() - 2]);
+    run(&mut g, &TO_THE_KNOLL[..TO_THE_KNOLL.len() - 3]);
     assert_eq!(g.st.scene, "birch_wood");
-    let out = g.command("collect brambles").join("\n");
-    assert!(out.contains("fat bundle"), "{out}");
-    assert!(
-        g.command("gather leaves")
-            .join("\n")
-            .contains("already carry")
-    );
+    for _ in 0..3 {
+        let out = g.command("collect brambles").join("\n");
+        assert!(out.contains("fat bundle"), "{out}");
+    }
+    assert_eq!(bundles(&g), 3);
+    // Four slots each: Hobb (Strength 6) holds one; the rest go to others.
+    let inv = g.command("inventory").join("\n");
+    assert!(inv.contains("Hobb (follower) 4/"), "{inv}");
+}
+
+fn bundles(g: &Game) -> usize {
+    g.st.object_loc
+        .keys()
+        .filter(|k| k.split('#').next() == Some("kindling") && g.st.carried(k))
+        .count()
 }
 
 #[test]
-fn the_barrow_slopes_open_after_the_first_tomb_room_and_give_kindling() {
+fn the_barrow_slopes_are_always_open_and_give_kindling() {
     let mut g = Game::new(scenario(), 4);
     g.start();
     // Skip the wood's kindling this time.
-    run(&mut g, &TO_THE_KNOLL[..TO_THE_KNOLL.len() - 2]);
+    run(&mut g, &TO_THE_KNOLL[..TO_THE_KNOLL.len() - 3]);
     play(&mut g, "n");
     assert_eq!(g.st.scene, "gallows_knoll");
     play(&mut g, "attack goblins");
-    // Not before the group has been inside.
+    // Open from the start, before anyone has been inside.
     let look = g.command("look").join("\n");
-    assert!(!look.contains("scrub and thorn"), "{look}");
-    g.command("e");
-    assert_eq!(g.st.scene, "gallows_knoll");
+    assert!(look.contains("scrub and thorn"), "{look}");
     play(&mut g, "d");
     assert_eq!(g.st.scene, "antechamber");
     assert!(
@@ -386,8 +394,14 @@ fn the_barrow_slopes_open_after_the_first_tomb_room_and_give_kindling() {
         }
         assert_eq!(g.st.scene, to);
     }
-    let out = g.command("gather brambles").join("\n");
+    let out = play(&mut g, "gather brambles");
     assert!(out.contains("fat bundle"), "{out}");
+    // Two bundles' worth up here, then nothing.
+    let out = play(&mut g, "gather scrub");
+    assert!(out.contains("fat bundle"), "{out}");
+    let out = play(&mut g, "gather scrub");
+    assert!(out.contains("stripped the slope"), "{out}");
+    assert_eq!(bundles(&g), 2);
     for (dir, to) in [("w", "gallows_knoll"), ("d", "antechamber")] {
         for _ in 0..5 {
             if g.st.scene == to {
@@ -410,13 +424,16 @@ fn a_porter_carries_the_kindling() {
     // TO_THE_KNOLL recruits Hobb, the porter.
     let mut g = Game::new(scenario(), 2);
     g.start();
-    run(&mut g, &TO_THE_KNOLL[..TO_THE_KNOLL.len() - 2]);
+    run(&mut g, &TO_THE_KNOLL[..TO_THE_KNOLL.len() - 3]);
     let out = g.command("gather dead wood").join("\n");
-    assert!(out.contains("Hobb takes it"), "{out}");
-    // Without Hobb, the group carries it itself.
+    assert!(
+        out.contains("Hobb now carries: bundle of kindling"),
+        "{out}"
+    );
+    // Without Hobb, someone else carries it.
     let mut g = Game::new(scenario(), 2);
     g.start();
-    let no_hobb: Vec<&str> = TO_THE_KNOLL[..TO_THE_KNOLL.len() - 2]
+    let no_hobb: Vec<&str> = TO_THE_KNOLL[..TO_THE_KNOLL.len() - 3]
         .iter()
         .copied()
         .filter(|c| *c != "recruit hobb")
@@ -424,5 +441,46 @@ fn a_porter_carries_the_kindling() {
     run(&mut g, &no_hobb);
     assert_eq!(g.st.scene, "birch_wood");
     let out = g.command("gather dead wood").join("\n");
-    assert!(out.contains("fat bundle") && !out.contains("Hobb"), "{out}");
+    assert!(
+        out.contains("now carries: bundle of kindling") && !out.contains("Hobb"),
+        "{out}"
+    );
+}
+
+#[test]
+fn camping_warns_first_then_takes_eight_hours() {
+    let mut g = Game::new(scenario(), 3);
+    g.start();
+    run(&mut g, &["fight", "go inn"]);
+    assert_eq!(g.st.scene, "the_hearth");
+    g.command("wait 120");
+    let before = g.st.now;
+    let out = g.command("camp").join("\n");
+    assert!(
+        out.contains("8 hours") && out.contains("06:00") && out.contains("(yes/no)"),
+        "{out}"
+    );
+    assert!(g.command("no").join("\n").contains("not to camp"));
+    assert_eq!(g.st.now, before);
+    g.command("camp");
+    let out = g.command("yes").join("\n");
+    assert!(out.contains("without a fire"), "{out}");
+    // 20:xx + 8 h runs past 06:00: Pip is lost.
+    assert_eq!(g.ended(), Some("too_late"), "{out}");
+}
+
+#[test]
+fn a_campfire_burns_one_bundle() {
+    let mut g = Game::new(scenario(), 2);
+    g.start();
+    run(&mut g, &TO_THE_KNOLL[..TO_THE_KNOLL.len() - 3]);
+    run(&mut g, &["gather wood", "gather wood"]);
+    assert_eq!(bundles(&g), 2);
+    g.command("camp");
+    let out = g.command("yes").join("\n");
+    assert!(
+        out.contains("campfire with the bundle of kindling"),
+        "{out}"
+    );
+    assert_eq!(bundles(&g), 1);
 }

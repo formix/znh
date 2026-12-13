@@ -324,8 +324,10 @@ impl Game {
     /// `give_item` effect: the named carrier, else the best one, else the floor.
     pub(super) fn give_item(&mut self, obj: &str, to: Option<&str>) {
         let item = Item::Obj(obj.to_string());
+        // The named member if they have room, else whoever would take it.
         let carrier = to
             .and_then(|t| self.named_carrier(t))
+            .filter(|&i| self.has_room(i, &item))
             .or_else(|| self.pick_carrier(&item, None));
         match carrier {
             Some(i) => {

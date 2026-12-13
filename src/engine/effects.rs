@@ -264,6 +264,7 @@ impl Game {
                 self.st.concealed.insert(id.clone());
             }
             Effect::Spawn(id) => {
+                let id = &self.instance_for_new(id);
                 self.st
                     .object_loc
                     .insert(id.clone(), Loc::Scene(self.st.scene.clone()));
@@ -271,7 +272,15 @@ impl Game {
                 self.st.concealed.remove(id);
             }
             Effect::Remove(id) => {
-                self.st.object_loc.insert(id.clone(), Loc::Nowhere);
+                let id = if id == crate::scenario::WITH_REF {
+                    match self.with_obj.clone() {
+                        Some(w) => w,
+                        None => return,
+                    }
+                } else {
+                    self.instance_held(id)
+                };
+                self.st.object_loc.insert(id, Loc::Nowhere);
             }
             Effect::MoveItem(m) => {
                 let loc = match m.to.as_str() {
@@ -284,7 +293,10 @@ impl Game {
                 };
                 self.st.object_loc.insert(m.object.clone(), loc);
             }
-            Effect::GiveItem(g) => self.give_item(g.object(), g.to()),
+            Effect::GiveItem(g) => {
+                let id = self.instance_for_new(g.object());
+                self.give_item(&id, g.to())
+            }
             Effect::Damage(d) => self.damage(d),
             Effect::Heal(h) => {
                 let who = h.who.clone().unwrap_or(Who::Word("each".into()));
