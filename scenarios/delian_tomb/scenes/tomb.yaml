@@ -125,12 +125,37 @@ scenes:
               fuel heaped in it first.
           - verbs: [light, kindle, ignite, burn]
             text: You have no flame to light it from. Light a torch first.
-          - verbs: [offer, give, put, leave]
+          # Offerings of money (spec 7.4): `offer 2 silver`, `put 5 copper in
+          # brazier`. The first worth 2 sp or more blesses every PC: +1 Luck.
+          - verbs: [offer, give, put, leave, donate]
+            with: money
+            if: {all: [{amount: {gte: {sp: 2}}}, {not: {flag: knights_blessing}}]}
             minutes: 1
             text: >-
-              You place your offering in the ash. For a moment the carved
-              knights on the walls seem to stand a little straighter.
-            do: [{set_flag: made_offering}]
+              You place your coins in the ash among the old offerings. For a
+              moment the carved knights on the walls seem to stand a little
+              straighter, and something warm passes over each of you, like a
+              hand on the shoulder.
+            do:
+              - pay: $with
+              - set_flag: made_offering
+              - set_flag: knights_blessing
+              - ability: {who: pcs, name: Luck, add: 1}
+          - verbs: [offer, give, put, leave, donate]
+            with: money
+            minutes: 1
+            text: >-
+              You place your coins in the ash among the old offerings. For a
+              moment the carved knights on the walls seem to stand a little
+              straighter.
+            do:
+              - pay: $with
+              - set_flag: made_offering
+          - verbs: [offer, donate, leave]
+            minutes: 0
+            text: >-
+              Old coins lie in the ash: others have left money here. How much
+              will you leave? (for example, `offer 2 silver`)
           - verbs: [take, loot, rob]
             text: >-
               You scoop up the old coins. Nothing happens. Nothing at all,

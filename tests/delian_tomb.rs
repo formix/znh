@@ -309,9 +309,9 @@ fn the_oath_carving_shows_only_once_the_brazier_burns() {
             .join("\n")
             .contains("don't see")
     );
-    // An unknown noun is an offering, not fuel.
-    let out = g.command("put coin in brazier").join("\n");
-    assert!(out.contains("place your offering"), "{out}");
+    // Money is an offering, not fuel.
+    let out = g.command("put 3 copper in brazier").join("\n");
+    assert!(out.contains("place your coins"), "{out}");
     assert!(g.st.flag("made_offering"));
     // No fuel yet.
     let out = g.command("light brazier").join("\n");
@@ -350,13 +350,20 @@ fn the_wood_gives_as_many_bundles_as_you_gather() {
     run(&mut g, &TO_THE_KNOLL[..TO_THE_KNOLL.len() - 3]);
     assert_eq!(g.st.scene, "birch_wood");
     for _ in 0..3 {
-        let out = g.command("collect brambles").join("\n");
+        let out = play(&mut g, "collect brambles");
         assert!(out.contains("fat bundle"), "{out}");
     }
     assert_eq!(bundles(&g), 3);
-    // Four slots each: Hobb (Strength 6) holds one; the rest go to others.
+    // Four slots each: the porter takes what fits without overloading;
+    // the rest go to others.
+    let hobb = g.st.group.iter().find(|m| m.id == "hobb").unwrap();
+    let held = (hobb.ability("Strength") / 4) as usize;
     let inv = g.command("inventory").join("\n");
-    assert!(inv.contains("Hobb (follower) 4/"), "{inv}");
+    assert!(
+        inv.contains(&format!("Hobb (follower) {}/", 4 * held.min(3))),
+        "{inv}"
+    );
+    assert!(!inv.contains("overloaded"), "{inv}");
 }
 
 fn bundles(g: &Game) -> usize {
@@ -580,4 +587,66 @@ fn containers_take_things_and_list_them() {
             .join("\n")
             .contains("don't see")
     );
+}
+
+fn pc_luck(g: &Game) -> Vec<i32> {
+    g.st.group
+        .iter()
+        .filter(|m| m.id.starts_with("pc"))
+        .map(|m| m.ability("Luck"))
+        .collect()
+}
+
+fn purses(g: &Game) -> Vec<i64> {
+    g.st.group.iter().map(|m| m.money).collect()
+}
+
+#[test]
+fn an_offering_of_two_silver_gives_every_pc_one_luck_once() {
+    let mut g = Game::new(scenario(), 7);
+    g.start();
+    run(&mut g, TO_THE_KNOLL);
+    run(&mut g, &["attack goblins", "d"]);
+    assert_eq!(g.st.scene, "antechamber");
+    // Everyone has a purse; hirelings' money is their own.
+    for m in &mut g.st.group {
+        m.money = match m.role {
+            znh::scenario::Role::Hireling => 500,
+            _ => 15,
+        };
+    }
+    let luck = pc_luck(&g);
+    // No amount named: the game asks for one.
+    assert!(g.command("offer").join("\n").contains("How much"));
+    // Under 2 sp: flavour only. Paid from the first member onward.
+    let out = g.command("offer 1 silver").join("\n");
+    assert!(
+        out.contains("place your coins") && !out.contains("hand on the shoulder"),
+        "{out}"
+    );
+    assert_eq!(pc_luck(&g), luck);
+    assert_eq!(purses(&g)[0], 5, "the first in marching order pays first");
+    // More than the group can spend, not counting the hireling's 500 cp.
+    let out = g.command("offer 5 gold").join("\n");
+    assert!(out.contains("don't have that much"), "{out}");
+    // 2 silver: every PC gains 1 Luck, paid across several purses.
+    let out = g.command("offer two silver coins").join("\n");
+    assert!(
+        out.contains("hand on the shoulder") && out.contains("gains 1 Luck"),
+        "{out}"
+    );
+    let after: Vec<i32> = luck.iter().map(|l| (l + 1).min(18)).collect();
+    assert_eq!(pc_luck(&g), after);
+    let hireling =
+        g.st.group
+            .iter()
+            .find(|m| m.role == znh::scenario::Role::Hireling)
+            .unwrap();
+    assert_eq!(hireling.money, 500, "never paid from a hireling");
+    // Only once.
+    let out = g.command("put 2 sp in brazier").join("\n");
+    assert!(!out.contains("gains 1 Luck"), "{out}");
+    assert_eq!(pc_luck(&g), after);
+    let inv = g.command("inventory").join("\n");
+    assert!(inv.contains("5 gp"), "{inv}");
 }

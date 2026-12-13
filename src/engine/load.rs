@@ -324,10 +324,11 @@ impl Game {
     /// `give_item` effect: the named carrier, else the best one, else the floor.
     pub(super) fn give_item(&mut self, obj: &str, to: Option<&str>) {
         let item = Item::Obj(obj.to_string());
-        // The named member if they have room, else whoever would take it.
+        // The named member if it fits in their slots without overloading
+        // them, else whoever would take it.
         let carrier = to
             .and_then(|t| self.named_carrier(t))
-            .filter(|&i| self.has_room(i, &item))
+            .filter(|&i| self.used_slots(i) + self.item_slots(&item) <= self.capacity(i))
             .or_else(|| self.pick_carrier(&item, None));
         match carrier {
             Some(i) => {
@@ -451,7 +452,8 @@ impl Game {
             } else {
                 items.join(", ")
             };
-            lines.push(format!("{head}: {list}"));
+            let money = crate::scenario::money_text(m.money);
+            lines.push(format!("{head}: {list}; {money}"));
         }
         lines
     }

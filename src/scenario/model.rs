@@ -149,6 +149,107 @@ pub struct CharacterDef {
     pub wage: Option<Value>,
     #[serde(default)]
     pub capacities: Vec<String>,
+    /// Coins carried on joining (spec 7.4); none if left out.
+    pub money: Option<Money>,
+}
+
+/// An amount of money (spec 7.4): copper pieces as a number, or coins
+/// `{gp: 1, sp: 2, cp: 5}`. 1 gp = 10 sp = 100 cp.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum Money {
+    Cp(i64),
+    Coins(BTreeMap<String, i64>),
+}
+
+impl Money {
+    /// Value in copper, or `None` for an unknown coin.
+    pub fn cp(&self) -> Option<i64> {
+        match self {
+            Money::Cp(n) => Some(*n),
+            Money::Coins(m) => m
+                .iter()
+                .try_fold(0, |acc, (k, v)| coin_value(k).map(|c| acc + c * v)),
+        }
+    }
+}
+
+/// Copper per coin: `cp`/`copper` 1, `sp`/`silver` 10, `gp`/`gold` 100.
+pub fn coin_value(word: &str) -> Option<i64> {
+    match word.trim_end_matches('s') {
+        "cp" | "copper" | "c" => Some(1),
+        "sp" | "silver" | "s" => Some(10),
+        "gp" | "gold" | "g" => Some(100),
+        _ => None,
+    }
+}
+
+/// "3 gp 2 sp 4 cp"; "no money" for zero.
+pub fn money_text(cp: i64) -> String {
+    if cp <= 0 {
+        return "no money".into();
+    }
+    let mut parts = Vec::new();
+    for (n, unit) in [(cp / 100, "gp"), (cp % 100 / 10, "sp"), (cp % 10, "cp")] {
+        if n > 0 {
+            parts.push(format!("{n} {unit}"));
+        }
+    }
+    parts.join(" ")
+}
+
+/// `2 silver`, `20 copper coins`, `one gold piece`, `5 sp` -> copper.
+pub fn parse_money(words: &[String]) -> Option<i64> {
+    const NUMS: &[&str] = &[
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    ];
+    let w: Vec<&str> = words
+        .iter()
+        .map(|s| s.as_str())
+        .filter(|s| !matches!(*s, "coin" | "coins" | "piece" | "pieces" | "of"))
+        .collect();
+    let [n, unit] = w.as_slice() else {
+        return None;
+    };
+    let n: i64 = n
+        .parse()
+        .ok()
+        .or_else(|| NUMS.iter().position(|x| x == n).map(|i| i as i64))?;
+    if n <= 0 {
+        return None;
+    }
+    Some(n * coin_value(unit)?)
+}
+
+/// `pay: $with` (the amount the player named) or a fixed amount.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum PayArg {
+    With(String),
+    Amount(Money),
+}
+
+/// `with: money` binds an amount of money named in the command.
+pub const WITH_MONEY: &str = "money";
+
+/// Compare an amount of money (`amount: {gte: {sp: 2}}`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MoneyCmp {
+    pub gte: Option<Money>,
+    pub gt: Option<Money>,
+    pub lte: Option<Money>,
+    pub lt: Option<Money>,
+}
+
+impl MoneyCmp {
+    pub fn test(&self, v: i64) -> bool {
+        let c = |m: &Option<Money>| m.as_ref().and_then(|m| m.cp());
+        c(&self.gte).is_none_or(|x| v >= x)
+            && c(&self.gt).is_none_or(|x| v > x)
+            && c(&self.lte).is_none_or(|x| v <= x)
+            && c(&self.lt).is_none_or(|x| v < x)
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -654,6 +755,8 @@ pub struct Condition {
     /// A container holds something: `{in: brazier, tag: combustible}` or
     /// `{in: chest, object: key}` (spec 5.3).
     pub contains: Option<Contains>,
+    /// The amount a `with: money` interaction was given (spec 7.4).
+    pub amount: Option<MoneyCmp>,
     pub in_scene: Option<OneOrMany<String>>,
     pub in_area: Option<OneOrMany<String>>,
     pub visited: Option<String>,
@@ -776,6 +879,14 @@ pub struct Schedule {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct AbilitySpec {
+    pub who: Option<Who>,
+    pub name: String,
+    pub add: i32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MoraleSpec {
     pub npc: String,
     pub add: i32,
@@ -816,6 +927,10 @@ pub enum Effect {
     Rearm(String),
     Disable(String),
     Morale(MoraleSpec),
+    /// Raise or lower an ability score: `{who: pcs, name: Luck, add: 1}`.
+    Ability(AbilitySpec),
+    /// Pay money from the group (spec 7.4): `pay: $with` or `pay: {sp: 2}`.
+    Pay(PayArg),
     End(String),
     /// Destroy what a container holds (all, or only things with `tag`).
     Empty(Contains),
