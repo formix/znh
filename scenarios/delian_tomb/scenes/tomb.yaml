@@ -13,10 +13,10 @@ scenes:
       already scrambling for their spears.
     description:
       light: >-
-        A square hall, its walls carved floor to ceiling with armoured knights
-        driving back shapeless, many-limbed things. High above the far
-        doorway the carving is lost in shadow. A cold brass brazier on three
-        legs stands in the middle of the floor. A passage leaves from the
+        A square hall. A great carving runs along the walls: armoured knights
+        driving back a horde of demons. Above it, near the ceiling, the stone
+        is lost in shadow. A cold brass brazier on three legs stands in the
+        middle of the floor. A passage leaves from the
         north wall and turns left into the dark.
       infravision: >-
         A square room. Something metal and faintly warm stands at its centre.
@@ -29,15 +29,14 @@ scenes:
         lit: true
         description: >-
           Firelight from the brass brazier fills the square hall and wakes the
-          carved knights on every wall, driving back their shapeless,
-          many-limbed foes. High above the far doorway, lit at last, runs a
-          long inscription. A passage leaves from the north wall and turns
+          great carving on the walls, armoured knights driving back a horde of
+          demons. Above the carving, lit at last, runs a long inscription. A passage leaves from the north wall and turns
           left into the dark.
     encounters: [{encounter: warband}]
     objects:
       - id: oath_carving
         name: carved oath
-        nouns: [oath, inscription, words, writing, letters, carving]
+        nouns: [oath, inscription, words, writing, letters]
         adjectives: [carved, long]
         material: stone
         rules: {unbreakable: true}
@@ -52,15 +51,16 @@ scenes:
             text: You read it through twice. The words stick.
             do: [{set_flag: knows_oath}]
       - id: wall_carvings
-        name: carved knights
-        nouns: [knights, reliefs, figures, walls, wall, carvings, painting, paintings, murals, pictures]
-        adjectives: [carved, armoured, wall]
+        name: wall carving
+        nouns: [carving, carvings, relief, reliefs, knights, demons, figures, walls, wall]
+        adjectives: [carved, great, armoured, wall, stone]
         material: stone
         rules: {unbreakable: true}
         description: >-
-          Armoured knights carved in deep relief, floor to ceiling, driving
-          back shapeless, many-limbed things. Above the far doorway something
-          more is cut into the stone, but it is lost in shadow.
+          Armoured knights carved in deep relief, shields locked, driving back
+          a horde of demons: horned, clawed, many-armed things. Above the
+          carving something more is cut into the stone, but it is lost in
+          shadow.
       - id: brazier
         name: brass brazier
         nouns: [brazier, bowl]
@@ -100,8 +100,8 @@ scenes:
             text: >-
               The fuel catches with a crackle and a rush of smoke. Fire
               climbs out of the old bronze bowl and light floods the hall.
-              High above the far doorway, letters carved as tall as your hand
-              leap out of the shadow.
+              Above the great wall carving, letters carved as tall as your
+              hand leap out of the shadow.
             do:
               - set_state: {brazier.lit: true}
               - set_description:
@@ -113,9 +113,9 @@ scenes:
               - set_description:
                   wall_carvings: >-
                     In the firelight the carved knights seem almost to move,
-                    shields locked against the many-limbed things. High above
-                    the far doorway, clear now, runs a long carved
-                    inscription; you could read it from here.
+                    shields locked against the demons. Above the carving,
+                    clear now, runs a long inscription; you could read it
+                    from here.
               - set_scene_state: {antechamber: firelit}
               - reveal: oath_carving
           - verbs: [light, kindle, ignite, burn]

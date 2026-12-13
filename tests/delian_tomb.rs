@@ -526,9 +526,9 @@ fn the_kindling_bundle_loads_and_lights_the_brazier() {
             x.contains("blazes") && !x.contains("In it"),
             "fuel burnt, seed {seed}: {x}"
         );
-        // The wall carvings point at the inscription; the inscription
+        // The wall carving points at the inscription; the inscription
         // spells it out.
-        let x = g.command("look at the painting").join("\n");
+        let x = g.command("look at the carving").join("\n");
         assert!(
             x.contains("you could read it") && !x.contains("I, who stand here"),
             "seed {seed}: {x}"
@@ -571,7 +571,13 @@ fn containers_take_things_and_list_them() {
             .join("\n")
             .contains("nothing in the bowl")
     );
-    // Before the fire, the carvings keep the inscription in shadow.
-    let x = g.command("examine carved knights").join("\n");
-    assert!(x.contains("lost in shadow"), "{x}");
+    // Before the fire, the inscription above the carving is in shadow.
+    let x = g.command("examine knights").join("\n");
+    assert!(x.contains("demons") && x.contains("lost in shadow"), "{x}");
+    // There is no painting.
+    assert!(
+        g.command("look at painting")
+            .join("\n")
+            .contains("don't see")
+    );
 }
