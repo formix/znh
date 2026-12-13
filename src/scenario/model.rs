@@ -651,6 +651,9 @@ pub struct Condition {
     pub counter: Option<BTreeMap<String, Cmp>>,
     pub state: Option<BTreeMap<String, Value>>,
     pub has_item: Option<String>,
+    /// A container holds something: `{in: brazier, tag: combustible}` or
+    /// `{in: chest, object: key}` (spec 5.3).
+    pub contains: Option<Contains>,
     pub in_scene: Option<OneOrMany<String>>,
     pub in_area: Option<OneOrMany<String>>,
     pub visited: Option<String>,
@@ -699,9 +702,18 @@ pub struct ConditionSpec {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct Contains {
+    #[serde(rename = "in")]
+    pub container: String,
+    pub tag: Option<String>,
+    pub object: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MoveItem {
     pub object: String,
-    /// A scene id, `here` or `group`.
+    /// A scene id, `here`, `group` or a container object id.
     pub to: String,
 }
 
@@ -805,6 +817,8 @@ pub enum Effect {
     Disable(String),
     Morale(MoraleSpec),
     End(String),
+    /// Destroy what a container holds (all, or only things with `tag`).
+    Empty(Contains),
 }
 
 /// One YAML file of a scenario; the loader merges them (spec 2).

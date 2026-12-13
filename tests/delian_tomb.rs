@@ -484,3 +484,100 @@ fn a_campfire_burns_one_bundle() {
     );
     assert_eq!(bundles(&g), 1);
 }
+
+/// Regression: `put bundle in brazier` with a bundle of torches also carried
+/// read as an offering, and `light brazier` then found nothing to burn.
+#[test]
+fn the_kindling_bundle_loads_and_lights_the_brazier() {
+    let mut checked = 0;
+    for seed in 1..=12 {
+        let mut g = Game::new(scenario(), seed);
+        g.start();
+        let path: Vec<&str> = TO_THE_KNOLL
+            .iter()
+            .copied()
+            .filter(|c| *c != "take kindling from hobb")
+            .collect();
+        run(&mut g, &path);
+        run(&mut g, &["attack goblins", "d"]);
+        assert_eq!(g.st.scene, "antechamber", "seed {seed}");
+        if bundles(&g) == 0 {
+            continue; // Hobb bolted with it at the warband (morale).
+        }
+        checked += 1;
+        let out = g.command("put bundle in brazier").join("\n");
+        assert!(
+            out.contains("loaded and ready to light"),
+            "seed {seed}: {out}"
+        );
+        assert_eq!(bundles(&g), 0);
+        let x = g.command("examine brazier").join("\n");
+        // Base description, then what the container holds.
+        assert!(
+            x.contains("meant to burn.\nIn it: the bundle of kindling."),
+            "seed {seed}: {x}"
+        );
+        let x = g.command("look in brazier").join("\n");
+        assert_eq!(x, "In it: the bundle of kindling.", "seed {seed}");
+        let out = g.command("light brazier").join("\n");
+        assert!(out.contains("leap out of the shadow"), "seed {seed}: {out}");
+        let x = g.command("examine brazier").join("\n");
+        assert!(
+            x.contains("blazes") && !x.contains("In it"),
+            "fuel burnt, seed {seed}: {x}"
+        );
+        // The wall carving points at the inscription; the inscription
+        // spells it out.
+        let x = g.command("look at the carving").join("\n");
+        assert!(
+            x.contains("you could read it") && !x.contains("I, who stand here"),
+            "seed {seed}: {x}"
+        );
+        let x = g.command("look at the inscription").join("\n");
+        assert!(x.contains("I, who stand here"), "seed {seed}: {x}");
+    }
+    assert!(checked >= 3, "only {checked} seeds kept the bundle");
+}
+
+#[test]
+fn brambles_name_the_kindling_bundle() {
+    let mut g = Game::new(scenario(), 7);
+    g.start();
+    run(&mut g, TO_THE_KNOLL);
+    run(&mut g, &["attack goblins", "d"]);
+    let out = g.command("put brambles in brazier").join("\n");
+    assert!(out.contains("loaded and ready to light"), "{out}");
+    assert!(!g.st.flag("made_offering"));
+}
+
+#[test]
+fn containers_take_things_and_list_them() {
+    let mut g = Game::new(scenario(), 7);
+    g.start();
+    run(&mut g, TO_THE_KNOLL);
+    run(&mut g, &["attack goblins", "d"]);
+    assert_eq!(
+        g.command("look in brazier").join("\n"),
+        "The brass brazier is empty."
+    );
+    g.command("put brambles in brazier");
+    assert_eq!(bundles(&g), 0);
+    // Taking it back out unloads the brazier.
+    let out = g.command("take kindling").join("\n");
+    assert!(out.contains("bundle of kindling"), "{out}");
+    assert_eq!(bundles(&g), 1);
+    assert!(
+        g.command("light brazier")
+            .join("\n")
+            .contains("nothing in the bowl")
+    );
+    // Before the fire, the inscription above the carving is in shadow.
+    let x = g.command("examine knights").join("\n");
+    assert!(x.contains("demons") && x.contains("lost in shadow"), "{x}");
+    // There is no painting.
+    assert!(
+        g.command("look at painting")
+            .join("\n")
+            .contains("don't see")
+    );
+}

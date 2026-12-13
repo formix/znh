@@ -13,25 +13,25 @@ scenes:
       already scrambling for their spears.
     description:
       light: >-
-        A square hall, its walls carved floor to ceiling with armoured knights
-        driving back shapeless, many-limbed things. High above the far
-        doorway the carving is lost in shadow. A cold brass brazier on three
-        legs stands in the middle of the floor. A passage leaves from the
+        A square hall. A great carving of armoured knights fighting a horde
+        of demons runs along the walls, so tall that its top climbs out of
+        your light and is lost in shadow. A cold brass brazier on three legs stands in the
+        middle of the floor. A passage leaves from the
         north wall and turns left into the dark.
       infravision: >-
         A square room. Something metal and faintly warm stands at its centre.
         A passage opens in the north wall.
       touch: >-
         Cold stone underfoot, scattered with rags. Your hands find carved
-        figures on every wall, and a metal bowl on legs in the middle.
+        figures on every wall, rising higher than you can reach, and a
+        metal bowl on legs in the middle.
     states:
       firelit:
         lit: true
         description: >-
           Firelight from the brass brazier fills the square hall and wakes the
-          carved knights on every wall, driving back their shapeless,
-          many-limbed foes. High above the far doorway, lit at last, runs a
-          long inscription. A passage leaves from the north wall and turns
+          great carving on the walls, armoured knights driving back a horde of
+          demons. Above the carving, lit at last, runs a long inscription. A passage leaves from the north wall and turns
           left into the dark.
     encounters: [{encounter: warband}]
     objects:
@@ -51,13 +51,23 @@ scenes:
             minutes: 1
             text: You read it through twice. The words stick.
             do: [{set_flag: knows_oath}]
+      - id: wall_carvings
+        name: wall carving
+        nouns: [carving, carvings, relief, reliefs, knights, demons, figures, walls, wall]
+        adjectives: [carved, great, armoured, wall, stone]
+        material: stone
+        rules: {unbreakable: true}
+        description: >-
+          Armoured knights carved in deep relief, shields locked, driving back
+          a horde of demons: horned, clawed, many-armed things. The carving
+          rises higher than your light reaches; its top is lost in shadow.
       - id: brazier
         name: brass brazier
         nouns: [brazier, bowl]
         adjectives: [brass, green, old]
         material: brass
         rules: {container: true, unbreakable: true}
-        state: {fueled: false, lit: false}
+        state: {lit: false, fuel: ""}
         description: >-
           A shallow brass bowl, green with age, on three clawed legs. Old
           coins, beads and a rusted ring lie in the cold ash: offerings,
@@ -68,36 +78,48 @@ scenes:
           # Anything combustible the group carries will do.
           - verbs: [put, place, stuff, pile, heap, load, fill, feed, fuel]
             with: {tag: combustible}
-            if: {state: {brazier.fueled: false}}
+            if: {not: {contains: {in: brazier, tag: combustible}}}
             minutes: 1
             text: >-
               You heap it over the cold ash, careful not to disturb the
-              offerings.
+              offerings. The brazier is loaded and ready to light.
             do:
-              - remove: $with
-              - set_state: {brazier.fueled: true}
+              - move_item: {object: $with, to: brazier}
+              - set_state: {brazier.fuel: $with}
             else:
-              text: The bowl is already heaped with fuel.
+              text: The brazier is already loaded with the {state.brazier.fuel}.
           - verbs: [light, kindle, ignite, burn]
             if: {state: {brazier.lit: true}}
             text: The brazier is already burning.
           - verbs: [light, kindle, ignite, burn]
             if:
               all:
-                - {state: {brazier.fueled: true}}
+                - {contains: {in: brazier, tag: combustible}}
                 - {light: lit}         # a burning torch to light it from
             minutes: 1
             text: >-
               The fuel catches with a crackle and a rush of smoke. Fire
               climbs out of the old bronze bowl and light floods the hall.
-              High above the far doorway, letters carved as tall as your hand
-              leap out of the shadow.
+              Above the great wall carving, letters carved as tall as your
+              hand leap out of the shadow.
             do:
               - set_state: {brazier.lit: true}
+              - set_description:
+                  brazier: >-
+                    The brass brazier blazes on its three clawed legs, the
+                    {state.brazier.fuel} burning bright over the old
+                    offerings.
+              - empty: {in: brazier, tag: combustible}   # the fuel burns
+              - set_description:
+                  wall_carvings: >-
+                    In the firelight the carved knights seem almost to move,
+                    shields locked against the demons. Above the carving,
+                    clear now, runs a long inscription; you could read it
+                    from here.
               - set_scene_state: {antechamber: firelit}
               - reveal: oath_carving
           - verbs: [light, kindle, ignite, burn]
-            if: {state: {brazier.fueled: false}}
+            if: {not: {contains: {in: brazier, tag: combustible}}}
             text: >-
               There is nothing in the bowl to burn but old ash. It needs dry
               fuel heaped in it first.

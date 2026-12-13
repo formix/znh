@@ -19,6 +19,8 @@ pub enum Loc {
     /// Carried by a group member (spec 7.2), by member id. A member who
     /// leaves the group takes it along.
     Member(String),
+    /// Inside a container object (spec 5.3).
+    In(String),
     Nowhere,
 }
 

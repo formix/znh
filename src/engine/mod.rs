@@ -282,6 +282,18 @@ impl Game {
                 Some(self.st.flag(f).to_string())
             } else if let Some(c) = key.strip_prefix("counter.") {
                 Some(self.st.counters.get(c).copied().unwrap_or(0).to_string())
+            } else if let Some(sk) = key.strip_prefix("state.") {
+                // `{state.brazier.fuel}`: an object's state value.
+                sk.split_once('.').and_then(|(o, k)| {
+                    self.st
+                        .object_state
+                        .get(o)
+                        .and_then(|m| m.get(k))
+                        .map(|v| match v {
+                            serde_json::Value::String(s) => s.clone(),
+                            other => other.to_string(),
+                        })
+                })
             } else if key == "pc.leader" {
                 self.leader().map(|i| self.st.group[i].name.clone())
             } else {
@@ -384,14 +396,53 @@ impl Game {
     }
 
     /// Objects the group can see in the current scene.
+    /// Things in the scene, and what its containers hold.
     fn scene_objects(&self) -> Vec<String> {
         let here = Loc::Scene(self.st.scene.clone());
-        self.st
+        let top: Vec<String> = self
+            .st
             .object_loc
             .iter()
             .filter(|(id, loc)| **loc == here && self.visible(id))
             .map(|(id, _)| id.clone())
+            .collect();
+        let inside: Vec<String> = top.iter().flat_map(|c| self.contents(c)).collect();
+        top.into_iter().chain(inside).collect()
+    }
+
+    pub(crate) fn is_container(&self, id: &str) -> bool {
+        self.sc
+            .objects
+            .get(id)
+            .is_some_and(|o| o.rules.get("container").and_then(|v| v.as_bool()) == Some(true))
+    }
+
+    /// What a container holds (spec 5.3).
+    pub(crate) fn contents(&self, container: &str) -> Vec<String> {
+        self.st
+            .object_loc
+            .iter()
+            .filter(|(_, l)| matches!(l, Loc::In(c) if c == container))
+            .map(|(id, _)| id.clone())
             .collect()
+    }
+
+    /// "In it: the bundle of kindling and the old coins." or `None`.
+    pub(crate) fn contents_line(&self, container: &str) -> Option<String> {
+        let names: Vec<String> = self
+            .contents(container)
+            .iter()
+            .map(|id| format!("the {}", self.sc.objects[id].name))
+            .collect();
+        match names.len() {
+            0 => None,
+            1 => Some(format!("In it: {}.", names[0])),
+            n => Some(format!(
+                "In it: {} and {}.",
+                names[..n - 1].join(", "),
+                names[n - 1]
+            )),
+        }
     }
 
     fn carried_objects(&self) -> Vec<String> {
@@ -490,7 +541,11 @@ impl Game {
         let items: Vec<String> = self
             .scene_objects()
             .iter()
-            .filter(|id| sc.objects[*id].portable)
+            // Only what lies about, not what containers hold.
+            .filter(|id| {
+                sc.objects[*id].portable
+                    && self.st.object_loc.get(*id) == Some(&Loc::Scene(self.st.scene.clone()))
+            })
             .map(|id| sc.objects[id].name.clone())
             .collect();
         if !items.is_empty() {

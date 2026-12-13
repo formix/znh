@@ -53,8 +53,8 @@ doorway is a transition. The engine does not read this file. Scale for the tomb:
                                            |     |   (DC 12 find, Ag 12
                                            |     |    save, 1d8)
                             +--------------+  .  +--------------+
-                            |      oath carved over this door   |
-                            |                                   |
+                            |  walls: carving, knights vs demons|
+                            |  oath inscription above carving   |
                             |  1  HALL OF OFFERINGS             |
                             |          ( brazier )              |
                             |   goblin warband (5), bedrolls    |
