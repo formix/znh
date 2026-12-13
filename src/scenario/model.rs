@@ -149,6 +149,8 @@ pub struct CharacterDef {
     pub wage: Option<Value>,
     #[serde(default)]
     pub capacities: Vec<String>,
+    /// Lawful, Neutral or Chaotic; rolled when left out.
+    pub alignment: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -289,6 +291,106 @@ pub struct ObjectDef {
     pub description: Option<Text>,
     #[serde(default)]
     pub interactions: Vec<Interaction>,
+    /// An intelligent DCC magic sword (spec 7.5).
+    pub sword: Option<SwordDef>,
+}
+
+/// How a magic sword makes itself understood (spec 7.5).
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum Communication {
+    None,
+    Urges,
+    Empathy,
+    Speech,
+    Telepathy,
+}
+
+/// Creatures a sword's bane or purpose is about: any listed kind, or the
+/// alignment. Both given: either matches.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Foes {
+    #[serde(default)]
+    pub kinds: Vec<String>,
+    pub alignment: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bane {
+    #[serde(default)]
+    pub kinds: Vec<String>,
+    pub alignment: Option<String>,
+    /// Extra damage dice against the bane.
+    pub damage: Option<String>,
+}
+
+impl Foes {
+    /// A creature of one of the kinds, or of the alignment.
+    pub fn matches(&self, c: &Creature) -> bool {
+        foes_match(&self.kinds, self.alignment.as_deref(), c)
+    }
+}
+
+impl Bane {
+    pub fn matches(&self, c: &Creature) -> bool {
+        foes_match(&self.kinds, self.alignment.as_deref(), c)
+    }
+}
+
+fn foes_match(kinds: &[String], alignment: Option<&str>, c: &Creature) -> bool {
+    kinds.iter().any(|k| c.kinds.contains(k))
+        || alignment.is_some_and(|a| {
+            c.alignment
+                .as_deref()
+                .is_some_and(|ca| ca.eq_ignore_ascii_case(a))
+        })
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Purpose {
+    pub text: String,
+    pub against: Option<Foes>,
+}
+
+/// A sword misaligned with its wielder hurts them when they take it up.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Misaligned {
+    pub damage: Option<String>,
+}
+
+/// What the sword says, in its communication mode, when things happen.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SwordVoice {
+    /// A member of its alignment takes it up for the first time.
+    pub taken: Option<Text>,
+    /// A member of another alignment takes it up.
+    pub misaligned: Option<Text>,
+    /// A fight starts against its purpose's foes.
+    pub purpose: Option<Text>,
+    /// A fight starts against one of its banes.
+    pub bane: Option<Text>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SwordDef {
+    pub alignment: String,
+    pub intelligence: i32,
+    pub communication: Communication,
+    #[serde(default)]
+    pub banes: Vec<Bane>,
+    pub purpose: Option<Purpose>,
+    /// Powers as text until the engine runs them.
+    #[serde(default)]
+    pub powers: Vec<String>,
+    pub misaligned: Option<Misaligned>,
+    #[serde(default)]
+    pub voice: SwordVoice,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -819,6 +921,15 @@ pub enum Effect {
     End(String),
     /// Destroy what a container holds (all, or only things with `tag`).
     Empty(Contains),
+    /// A magic sword communicates with whoever carries it (spec 7.5).
+    SwordSays(SwordSays),
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SwordSays {
+    pub object: String,
+    pub text: Text,
 }
 
 /// One YAML file of a scenario; the loader merges them (spec 2).

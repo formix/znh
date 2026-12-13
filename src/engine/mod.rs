@@ -10,9 +10,11 @@ mod cond;
 mod effects;
 mod load;
 pub mod state;
+mod sword;
 mod time;
 
 pub use state::*;
+pub use sword::WeaponBonus;
 
 use crate::dice::Rng;
 use crate::parser::Parser;
@@ -172,6 +174,7 @@ impl Game {
             death_in_area: false,
             pending: None,
             pending_camp: false,
+            sword_greeted: BTreeSet::new(),
         };
         Game {
             sc,
@@ -711,11 +714,12 @@ fn capital(s: &str) -> String {
 
 pub fn roster_line(m: &Member) -> String {
     let mut s = format!(
-        "  {} ({} {} {}, {}) hp {}/{}",
+        "  {} ({} {} {}, {}, {}) hp {}/{}",
         m.name,
         m.role_name(),
         m.race,
         m.occupation.to_lowercase(),
+        m.alignment,
         m.status_text(),
         m.hp,
         m.max_hp

@@ -143,6 +143,7 @@ substituted at render time.
   hidden: {find: altar, dc: 10}    # revealed by searching the altar
                                    # `hidden: true`: no search finds it; only a `reveal` effect
   rules: {key: true}               # named engine rules, as in dcc_judge
+  sword: {...}                     # an intelligent magic sword (7.5)
   state: {}                        # initial state values
   description: "A rusty iron key."
   interactions:                    # authored verbs beyond the built-ins
@@ -285,6 +286,7 @@ characters:
     role: follower
     occupation: shepherd
     capacities: [tracker]
+    alignment: neutral             # lawful | neutral | chaotic; rolled if left out
 ```
 
 A hireling is a full DCC character; any value left out is generated from
@@ -391,6 +393,7 @@ members come back (`move_encounter`), the encounter is no longer defeated.
 | `rearm: <trigger id>` | Arm a trap trigger again (also clears `disabled`) |
 | `disable: <trigger id>` | Disarm a trap until `rearm` |
 | `morale: {npc, add: n}` | Change a follower's morale score |
+| `sword_says: {object, text}` | A magic sword communicates with whoever carries it (7.5) |
 | `end: ending_id` | Game over or victory |
 
 `move_encounter` moves the encounter as it is, never a fresh copy: wounded
@@ -583,6 +586,71 @@ One rule for everyone in the group: each member carries their own load.
   warning: Pip must be freed before sunrise (06:00), or it will be too late.
 ```
 
+### 7.5 Magic swords
+
+Every magic sword in DCC is intelligent: it has an alignment, an
+Intelligence, a way to communicate, and may have banes, a special purpose and
+powers. A sword is an object with a weapon rule, its `+n` as the `bonus`
+rule, and a `sword` block. Scenario authors fix the values from the DCC
+magic sword tables; the engine does not roll them.
+
+```yaml
+- id: delian_sword
+  name: dark steel sword
+  portable: true
+  rules: {weapon: longsword, bonus: 1}
+  sword:
+    alignment: lawful              # lawful | neutral | chaotic
+    intelligence: 8                # 1 to 20
+    communication: empathy         # none | urges | empathy | speech | telepathy
+    purpose:
+      text: Slay the servants of chaos.
+      against: {alignment: chaotic}      # and/or kinds: [...]
+    banes:
+      - {kinds: [demon], damage: 1d6}    # kinds and/or alignment
+    powers: []                     # text for now; no engine effect yet
+    misaligned: {damage: 1d4}      # harm to a wielder of another alignment
+    voice:                         # what it communicates, and when
+      taken: ...                   # a member of its alignment takes it up (once each)
+      misaligned: ...              # a member of another alignment takes it up
+      purpose: ...                 # a fight starts against its purpose's foes
+      bane: ...                    # a fight starts against a bane (wins over purpose)
+```
+
+**Alignment.** Every group member has a DCC alignment (Lawful, Neutral,
+Chaotic): rolled for random PCs, given or rolled for characters (5.5), and
+shown in `status`. Holding a sword counts as wielding it until combat has an
+equip step. **[A]**
+
+- A member of the sword's alignment gets its `+n` to attack and damage and
+  its bane dice (extra damage against a bane).
+- A member of another alignment gets neither, and takes the `misaligned`
+  damage each time they take the sword up (pick up, be handed it, or get it
+  from an effect). **[A]**
+- When the engine picks who carries a sword (`take` without a name,
+  `give_item` without `to`), it picks a member of the sword's alignment
+  first. **[A]**
+
+**Communication.** The `voice` texts and the `sword_says` effect reach only
+the member who carries the sword, in the sword's way: **[A]**
+
+| `communication` | Shown as |
+|---|---|
+| `none` | nothing |
+| `urges` | "Ana feels an urge from the dark steel sword: ..." |
+| `empathy` | "Ana feels it through the dark steel sword: ..." |
+| `speech` | The dark steel sword speaks: "..." (everyone hears) |
+| `telepathy` | A voice in Ana's mind, from the dark steel sword: "..." |
+
+Write each text to fit the mode: a short command for urges, a feeling for
+empathy, the sword's own words for speech and telepathy. Nothing is shown
+while nobody in the group carries the sword.
+
+**Combat.** At the start of a fight, a carried sword reacts once: `voice.bane`
+if any foe matches a bane, else `voice.purpose` if any matches the purpose.
+Until round-based combat (plan step 3), the `+n` and bane dice are computed
+by the engine but the `fight` placeholder does not roll them.
+
 ## 8. Modes and combat switching
 
 The engine is always in `exploration` or `combat`.
@@ -695,4 +763,6 @@ have no loyalty score and never check morale; followers check 2d6 morale
 by traps; every fight costs a flat 10 minutes; code and spec live in
 `formix/znh`. Settled after v0.1: carrying and handing items over (7.2): slots
 equal to Strength, overload up to double with double time and -1d, only
-followers can be porters, hirelings keep what they are given as pay.
+followers can be porters, hirelings keep what they are given as pay. Magic
+swords (7.5): every one is intelligent, with fixed DCC stats; "loyal" for the
+Delian sword means its Lawful alignment (user decision).

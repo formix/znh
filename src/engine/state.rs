@@ -143,6 +143,8 @@ pub struct State {
     pub pending: Option<Pending>,
     /// `camp` waiting for a yes or no (spec 7.3).
     pub pending_camp: bool,
+    /// (sword, member id): members a magic sword has greeted (spec 7.5).
+    pub sword_greeted: BTreeSet<(String, String)>,
 }
 
 impl State {

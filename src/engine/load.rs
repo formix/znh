@@ -161,13 +161,19 @@ impl Game {
 
     /// Who picks up an item nobody named: the member with the most free
     /// slots who would hold it, never a hireling (it would become their pay).
+    /// A magic sword goes to a member of its alignment first (spec 7.5).
     pub(super) fn pick_carrier(&self, item: &Item, except: Option<usize>) -> Option<usize> {
+        let sword = match item {
+            Item::Obj(id) if self.sword_def(id).is_some() => Some(id.as_str()),
+            _ => None,
+        };
         (0..self.st.group.len())
             .filter(|i| Some(*i) != except)
             .filter(|i| self.st.group[*i].role != Role::Hireling)
             .filter(|i| self.refusal(*i, item).is_none() && self.has_room(*i, item))
             .max_by_key(|i| {
                 (
+                    sword.is_some_and(|s| self.sword_aligned(s, *i)),
                     self.capacity(*i) as i64 - self.used_slots(*i) as i64,
                     -(*i as i64),
                 )
@@ -267,6 +273,9 @@ impl Game {
         if self.st.group[to].role == Role::Hireling {
             self.say(format!("(The {name} is {to_name}'s now.)"));
         }
+        if let Item::Obj(id) = &item {
+            self.sword_taken(id, to);
+        }
         if !was_over && self.overloaded(to) {
             self.say(format!(
                 "{to_name} is overloaded: travel and exploration take twice as long, \
@@ -335,6 +344,7 @@ impl Game {
                 let name = self.item_name(&item);
                 let who = self.st.group[i].name.clone();
                 self.say(format!("({who} now carries: {name}.)"));
+                self.sword_taken(obj, i);
             }
             None => {
                 self.st
@@ -369,6 +379,9 @@ impl Game {
             }
             let n = self.item_name(&item);
             self.say(format!("{name} hands back the {n}."));
+            if let Some(to) = self.st.holder(&o) {
+                self.sword_taken(&o, to);
+            }
         }
     }
 

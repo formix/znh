@@ -416,6 +416,7 @@ impl Game {
             Effect::Disable(t) => {
                 self.st.disabled.insert(t.clone());
             }
+            Effect::SwordSays(w) => self.sword_says(&w.object, &w.text),
             Effect::Morale(m) => {
                 if let Some(member) = self.st.group.iter_mut().find(|g| g.id == m.npc) {
                     member.morale_bonus += m.add;
@@ -463,22 +464,28 @@ impl Game {
                 continue;
             }
             let amount = self.rng.roll_expr(&d.dice).total.max(0);
-            let m = &mut self.st.group[i];
-            m.hp -= amount;
-            let line = format!(
-                "{} takes {amount} damage ({}/{} hp).",
-                m.name,
-                m.hp.max(0),
-                m.max_hp
-            );
-            self.say(line);
-            if self.st.group[i].hp <= 0 {
-                self.member_down(i);
-                let id = self.st.group[i].id.clone();
-                self.fire(Event::new(EventKind::HpZero).name(&id));
-            }
+            self.harm(i, amount);
         }
         self.after_harm(leader_before, !caught_followers.is_empty());
+    }
+
+    /// Take hp from a member; at 0 they go down (`hp_zero` fires). The
+    /// caller runs `after_harm`.
+    pub(super) fn harm(&mut self, i: usize, amount: i32) {
+        let m = &mut self.st.group[i];
+        m.hp -= amount;
+        let line = format!(
+            "{} takes {amount} damage ({}/{} hp).",
+            m.name,
+            m.hp.max(0),
+            m.max_hp
+        );
+        self.say(line);
+        if self.st.group[i].hp <= 0 {
+            self.member_down(i);
+            let id = self.st.group[i].id.clone();
+            self.fire(Event::new(EventKind::HpZero).name(&id));
+        }
     }
 
     /// Follower morale triggers and the end of the group after harm.

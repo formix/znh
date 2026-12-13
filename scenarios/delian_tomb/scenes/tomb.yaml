@@ -449,6 +449,31 @@ objects:
     material: steel
     portable: true
     rules: {weapon: longsword, bonus: 1}
+    # A +1 DCC magic sword, and so intelligent (spec 7.5). Stats picked to
+    # fit a Delian knight's blade rather than rolled.
+    sword:
+      alignment: lawful
+      intelligence: 8
+      communication: empathy
+      purpose:
+        text: Slay the servants of chaos.
+        against: {alignment: chaotic}
+      banes:
+        - {kinds: [demon], damage: 1d6}   # the knights' old foe (hall carving)
+      powers: []
+      misaligned: {damage: 1d4}
+      voice:
+        taken: >-
+          a steady warmth spreads up the arm, like a hand on the shoulder. It
+          approves.
+        misaligned: >-
+          cold contempt. The hilt bites into the palm as if it would rather be
+          dropped.
+        purpose: >-
+          a fierce, rising eagerness. It wants these creatures of chaos cut
+          down.
+        bane: >-
+          a blaze of old hatred, centuries cold and now burning again.
     description: >-
       A longsword of dark, faintly rippled steel. A sun is etched where the
       blade meets the guard. It is lighter than it looks and never seems to

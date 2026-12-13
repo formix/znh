@@ -354,9 +354,10 @@ fn the_wood_gives_as_many_bundles_as_you_gather() {
         assert!(out.contains("fat bundle"), "{out}");
     }
     assert_eq!(bundles(&g), 3);
-    // Four slots each: Hobb (Strength 6) holds one; the rest go to others.
+    // Four slots each: Hobb (Strength 9 with this seed) is the only one
+    // who will hold kindling, and takes all three, up to twice his slots.
     let inv = g.command("inventory").join("\n");
-    assert!(inv.contains("Hobb (follower) 4/"), "{inv}");
+    assert!(inv.contains("Hobb (follower) 12/9"), "{inv}");
 }
 
 fn bundles(g: &Game) -> usize {

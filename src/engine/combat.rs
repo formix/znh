@@ -61,6 +61,7 @@ impl Game {
             self.st.morale_done.insert("first_encounter".into());
             self.morale_check("first_encounter");
         }
+        self.swords_at_combat_start(&here);
         for e in &here {
             self.fire(Event::new(EventKind::CombatStart).encounter(e));
         }

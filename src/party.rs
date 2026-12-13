@@ -34,6 +34,8 @@ pub struct Member {
     pub conditions: Vec<String>,
     /// Follower morale score adjustment from `morale` effects.
     pub morale_bonus: i32,
+    /// Lawful, Neutral or Chaotic (DCC).
+    pub alignment: String,
 }
 
 impl Member {
@@ -106,6 +108,7 @@ pub fn generate_pc(rng: &mut Rng, index: usize, taken: &[String]) -> Member {
     } else {
         (*rng.pick(&pool)).clone()
     };
+    let alignment = rng.pick(&t.alignments).clone();
     Member {
         id: format!("pc{}", index + 1),
         name,
@@ -123,6 +126,7 @@ pub fn generate_pc(rng: &mut Rng, index: usize, taken: &[String]) -> Member {
         gear: vec![occ.weapon, occ.trade_good],
         conditions: vec![],
         morale_bonus: 0,
+        alignment,
     }
 }
 
@@ -150,6 +154,10 @@ pub fn from_character(rng: &mut Rng, id: &str, def: &CharacterDef, role: Role) -
         None => ((0..level).map(|_| rng.die(8)).sum::<i32>() + sta).max(1),
     };
     let name = def.name.clone().unwrap_or_else(|| capitalize(id));
+    let alignment = match &def.alignment {
+        Some(a) => capitalize(&a.to_lowercase()),
+        None => rng.pick(&tables().alignments).clone(),
+    };
     Member {
         id: id.to_string(),
         name,
@@ -167,6 +175,7 @@ pub fn from_character(rng: &mut Rng, id: &str, def: &CharacterDef, role: Role) -
         gear: def.equipment.clone(),
         conditions: vec![],
         morale_bonus: 0,
+        alignment,
     }
 }
 
