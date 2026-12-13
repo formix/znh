@@ -1,7 +1,8 @@
 //! Command line: `znh play <scenario dir>` and `znh check <scenario dir>`.
 
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use znh::{Game, Scenario};
 
@@ -9,10 +10,13 @@ const USAGE: &str = "usage:
   znh play <scenario-dir> [--seed N] [--load FILE]   play a scenario
   znh check <scenario-dir>                           load and validate only
 
-In the game, `save [FILE]` writes a save (default: <scenario id>.save.json),
-`load FILE` restores one and `quit` leaves.";
+In the game, `save [FILE]` writes a save (default: <scenario id>.save.json in
+the current directory), `load FILE` restores one, and `exit` (or `quit`) asks
+for confirmation, then saves and leaves. Ctrl+C saves and leaves at once.
+Exiting saves to the file last loaded or saved, else the default; resume with
+`--load FILE`.";
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct SaveFile {
     znh_save: u32,
     scenario: String,
@@ -104,8 +108,8 @@ fn play(dir: &str, opts: &[String]) -> i32 {
     if load(dir).is_none() {
         return 1;
     }
-    let mut game = match load_file {
-        Some(f) => match restore(dir, &f) {
+    let mut game = match &load_file {
+        Some(f) => match restore(dir, f) {
             Ok(g) => g,
             Err(e) => {
                 eprintln!("{e}");
@@ -124,38 +128,80 @@ fn play(dir: &str, opts: &[String]) -> i32 {
             g
         }
     };
+    // Where exiting saves: the file last loaded or saved, else the default.
+    let mut save_to = load_file.unwrap_or_else(|| default_save(&game));
+    // What Ctrl+C saves: refreshed after every command, written by the
+    // handler thread, which then ends the process.
+    let autosave = Arc::new(Mutex::new((save_to.clone(), snapshot(&game))));
+    {
+        let autosave = Arc::clone(&autosave);
+        let dir = dir.to_string();
+        let handler = ctrlc::set_handler(move || {
+            let guard = autosave.lock().unwrap_or_else(|e| e.into_inner());
+            println!();
+            save_and_report(&dir, &guard.0, &guard.1);
+            io::stdout().flush().ok();
+            std::process::exit(0);
+        });
+        if let Err(e) = handler {
+            eprintln!("(Ctrl+C will not save: {e})");
+        }
+    }
     let stdin = io::stdin();
+    let interactive = stdin.is_terminal();
+    let read = |line: &mut String| stdin.lock().read_line(line).unwrap_or(0);
     loop {
+        *autosave.lock().unwrap_or_else(|e| e.into_inner()) = (save_to.clone(), snapshot(&game));
         print!("\n> ");
         io::stdout().flush().ok();
         let mut line = String::new();
-        if stdin.lock().read_line(&mut line).unwrap_or(0) == 0 {
+        if read(&mut line) == 0 {
             println!();
+            // End of input typed at a terminal (Ctrl+D, Ctrl+Z) leaves like
+            // `exit`; a piped script that runs out just stops.
+            if interactive {
+                save_and_report(dir, &save_to, &snapshot(&game));
+            }
             return 0;
         }
         let cmd = line.trim();
         let mut words = cmd.split_whitespace();
         match words.next() {
-            Some("quit" | "q") => return 0,
+            Some("exit" | "quit" | "q") if words.next().is_none() => {
+                print!("Save and exit? (y/n) ");
+                io::stdout().flush().ok();
+                let mut answer = String::new();
+                let eof = read(&mut answer) == 0;
+                match answer.trim().to_lowercase().as_str() {
+                    "y" | "yes" => {}
+                    _ if eof => println!(),
+                    _ => {
+                        println!("Carrying on.");
+                        continue;
+                    }
+                }
+                return if save_and_report(dir, &save_to, &snapshot(&game)) {
+                    0
+                } else {
+                    1
+                };
+            }
             Some("save") => {
                 let file = words
                     .next()
                     .map(String::from)
-                    .unwrap_or_else(|| format!("{}.save.json", game.scenario().id));
-                let save = SaveFile {
-                    znh_save: 1,
-                    scenario: game.scenario().id.clone(),
-                    seed: game.seed(),
-                    commands: game.journal().to_vec(),
-                };
-                match std::fs::write(&file, serde_json::to_string_pretty(&save).unwrap()) {
-                    Ok(()) => println!("Saved to {file}."),
-                    Err(e) => println!("Could not save: {e}"),
+                    .unwrap_or_else(|| save_to.clone());
+                if write_save(&file, &snapshot(&game)) {
+                    println!("Saved to {file}.");
+                    save_to = file;
                 }
             }
             Some("load") => match words.next() {
                 Some(f) => match restore(dir, f) {
-                    Ok(g) => game = g,
+                    Ok(g) => {
+                        game = g;
+                        save_to = f.to_string();
+                    }
                     Err(e) => println!("{e}"),
                 },
                 None => println!("load <file>"),
@@ -163,6 +209,42 @@ fn play(dir: &str, opts: &[String]) -> i32 {
             _ => print(&game.command(cmd)),
         }
     }
+}
+
+fn default_save(game: &Game) -> String {
+    format!("{}.save.json", game.scenario().id)
+}
+
+fn snapshot(game: &Game) -> SaveFile {
+    SaveFile {
+        znh_save: 1,
+        scenario: game.scenario().id.clone(),
+        seed: game.seed(),
+        commands: game.journal().to_vec(),
+    }
+}
+
+fn write_save(file: &str, save: &SaveFile) -> bool {
+    match std::fs::write(file, serde_json::to_string_pretty(save).unwrap()) {
+        Ok(()) => true,
+        Err(e) => {
+            println!("Could not save to {file}: {e}");
+            false
+        }
+    }
+}
+
+/// Save on the way out and say how to pick the game up again.
+fn save_and_report(dir: &str, file: &str, save: &SaveFile) -> bool {
+    if !write_save(file, save) {
+        return false;
+    }
+    let shown = std::fs::canonicalize(file)
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| file.to_string());
+    println!("Saved to {shown}.");
+    println!("Resume with: znh play {dir} --load {file}");
+    true
 }
 
 fn restore(dir: &str, file: &str) -> Result<Game, String> {
