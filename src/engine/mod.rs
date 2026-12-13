@@ -37,6 +37,10 @@ pub struct Game {
     trap_context: bool,
     /// The object an interaction's `with` matched, for `remove: $with`.
     with_obj: Option<String>,
+    /// The amount a `with: money` interaction was given, in copper.
+    with_money: Option<i64>,
+    /// An amount of money the current command names (`offer 2 silver`).
+    cmd_money: Option<i64>,
 }
 
 impl Game {
@@ -187,6 +191,8 @@ impl Game {
             depth: 0,
             trap_context: false,
             with_obj: None,
+            with_money: None,
+            cmd_money: None,
         }
     }
 
@@ -784,5 +790,38 @@ impl Game {
             .find(|k| base_id(k) == id && self.st.carried(k))
             .cloned()
             .unwrap_or_else(|| id.to_string())
+    }
+}
+
+impl Game {
+    /// Money the group can spend: everyone's but the hirelings' (spec 7.4).
+    pub(crate) fn spendable_money(&self) -> i64 {
+        self.st
+            .group
+            .iter()
+            .filter(|m| m.role != Role::Hireling && m.status != Status::Dead)
+            .map(|m| m.money)
+            .sum()
+    }
+
+    /// Pay from the first member in marching order onward, never from a
+    /// hireling. Returns false (and pays nothing) if the group is short.
+    pub(crate) fn pay(&mut self, cp: i64) -> bool {
+        if cp > self.spendable_money() {
+            return false;
+        }
+        let mut left = cp;
+        for m in self.st.group.iter_mut() {
+            if left == 0 {
+                break;
+            }
+            if m.role == Role::Hireling || m.status == Status::Dead {
+                continue;
+            }
+            let take = m.money.min(left);
+            m.money -= take;
+            left -= take;
+        }
+        true
     }
 }

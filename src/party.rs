@@ -34,6 +34,8 @@ pub struct Member {
     pub conditions: Vec<String>,
     /// Follower morale score adjustment from `morale` effects.
     pub morale_bonus: i32,
+    /// Coins carried, in copper (spec 7.4).
+    pub money: i64,
     /// Lawful, Neutral or Chaotic (DCC).
     pub alignment: String,
 }
@@ -126,6 +128,8 @@ pub fn generate_pc(rng: &mut Rng, index: usize, taken: &[String]) -> Member {
         gear: vec![occ.weapon, occ.trade_good],
         conditions: vec![],
         morale_bonus: 0,
+        // DCC: a level-0 character starts with 5d12 copper.
+        money: (0..5).map(|_| rng.die(12) as i64).sum(),
         alignment,
     }
 }
@@ -175,6 +179,7 @@ pub fn from_character(rng: &mut Rng, id: &str, def: &CharacterDef, role: Role) -
         gear: def.equipment.clone(),
         conditions: vec![],
         morale_bonus: 0,
+        money: def.money.as_ref().and_then(|m| m.cp()).unwrap_or(0),
         alignment,
     }
 }

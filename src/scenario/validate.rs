@@ -38,7 +38,7 @@ pub const ATTITUDES: &[&str] = &[
 ];
 /// DCC alignments (spec 7.5), matched without case.
 pub const ALIGNMENTS: &[&str] = &["lawful", "neutral", "chaotic"];
-const WHO_WORDS: &[&str] = &["each", "all", "leader", "best", "random"];
+const WHO_WORDS: &[&str] = &["each", "all", "leader", "best", "random", "pcs"];
 
 struct V<'a> {
     sc: &'a Scenario,
@@ -282,7 +282,9 @@ impl V<'_> {
             if i.verbs.is_empty() {
                 self.err(format!("{iat}: no verbs"));
             }
-            if let Some(crate::scenario::With::Object(w)) = &i.with {
+            if let Some(crate::scenario::With::Object(w)) = &i.with
+                && w != crate::scenario::model::WITH_MONEY
+            {
                 self.object(w, &iat);
             }
             if let Some(c) = &i.cond {
@@ -568,6 +570,21 @@ impl V<'_> {
             }
             Effect::Recruit(n) | Effect::Dismiss(n) => self.npc(n, at),
             Effect::Morale(m) => self.npc(&m.npc, at),
+            Effect::Pay(p) => match p {
+                crate::scenario::PayArg::With(s) if s == crate::scenario::model::WITH_REF => {}
+                crate::scenario::PayArg::With(s) => {
+                    self.err(format!("{at}: pay `{s}`: write `$with` or an amount"))
+                }
+                crate::scenario::PayArg::Amount(m) => {
+                    if m.cp().is_none() {
+                        self.err(format!("{at}: pay: unknown coin (use cp, sp, gp)"));
+                    }
+                }
+            },
+            Effect::Ability(a) => {
+                self.ability(&a.name, at);
+                self.who(&a.who, at);
+            }
             Effect::SwordSays(w) => {
                 if self
                     .sc

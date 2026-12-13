@@ -28,7 +28,7 @@ const HELP: &str = "Commands: look, examine <thing>, take/drop <thing>, give <th
 go <direction or place> (or n, s, e, w, u, d), open/close <thing>, light/douse torch, talk to <someone>, \
 ask <someone> about <topic>, recruit/dismiss <someone>, order <member> first|last, wait [minutes], camp (8 hours), time, \
 attack <foes>; in combat: fight, flee [direction], parley, surrender. Scenario verbs (read, swear, sneak...) work \
-on the things they fit. save [file], load <file> and quit are handled by the command line.";
+on the things they fit. save [file], load <file> and exit (or quit: asks, then saves) are handled by the command line; Ctrl+C saves and exits.";
 
 fn singular(w: &str) -> Option<&str> {
     w.strip_suffix("es")
@@ -258,10 +258,15 @@ impl Game {
     /// matches only things the group carries; if several different kinds of
     /// thing would fit, nothing is picked (the player must name one).
     fn bind_with(&self, w: &With, ids: &[String]) -> Option<String> {
+        if *w == With::Object(crate::scenario::model::WITH_MONEY.into()) {
+            return self
+                .cmd_money
+                .map(|_| crate::scenario::model::WITH_MONEY.into());
+        }
         let fits: Vec<&String> = ids
             .iter()
             .filter(|id| match w {
-                With::Object(o) => base_id(id) == o,
+                With::Object(o) => base_id(id) == o && o != crate::scenario::model::WITH_MONEY,
                 With::Tag(t) => {
                     self.st.carried(id)
                         && self
@@ -305,6 +310,8 @@ impl Game {
     /// Spec 5.3: find the interaction the command means and run it.
     fn try_interactions(&mut self, p: &Parsed) -> bool {
         let sc = self.sc.clone();
+        self.cmd_money = crate::scenario::parse_money(&p.direct)
+            .or_else(|| crate::scenario::parse_money(&p.indirect));
         let hosts: Vec<String> = self
             .scene_objects()
             .into_iter()
@@ -316,6 +323,7 @@ impl Game {
         for h in &hosts {
             for i in &sc.objects[h].interactions {
                 if let Some(crate::scenario::With::Object(w)) = &i.with
+                    && sc.objects.contains_key(w)
                     && !cands.contains(&Ref::Obj(w.clone()))
                 {
                     cands.push(Ref::Obj(w.clone()));
@@ -456,7 +464,21 @@ impl Game {
         }
         for (h, idx, bound) in found {
             let inter = sc.objects[&h].interactions[idx].clone();
-            self.with_obj = bound;
+            if bound.as_deref() == Some(crate::scenario::model::WITH_MONEY) {
+                let cp = self.cmd_money.unwrap_or(0);
+                if cp > self.spendable_money() {
+                    let have = crate::scenario::money_text(self.spendable_money());
+                    self.say(format!(
+                        "You don't have that much. The group has {have} (hirelings' purses are their own)."
+                    ));
+                    return true;
+                }
+                self.with_money = Some(cp);
+                self.with_obj = None;
+            } else {
+                self.with_money = None;
+                self.with_obj = bound;
+            }
             let mut ctx = EvalCtx::default();
             let ok = match &inter.cond {
                 Some(c) => self.eval(c, &mut ctx),

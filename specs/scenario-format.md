@@ -430,6 +430,7 @@ stops it re-arming until a `rearm` effect, for example a monster resetting it.
 | `leader` | the character at the head of the marching order |
 | `best` | (checks only) the active member with the best modifier |
 | `random` | one active member |
+| `pcs` | every living PC, standing or down |
 | `{first: n}` | the first n of the marching order |
 | filter map | `{traits: [...], not_traits: [...], races: [...]}`, combinable with `first` |
 
@@ -584,6 +585,36 @@ One rule for everyone in the group: each member carries their own load.
   if: {not: {flag: pip_freed}}
   ending: true
   warning: Pip must be freed before sunrise (06:00), or it will be too late.
+```
+
+### 7.4 Money
+
+Each member carries their own money (user decision). 1 gp = 10 sp = 100 cp.
+
+- **Start.** A generated level-0 PC starts with 5d12 cp (DCC). A hireling
+  or follower starts with its sheet's `money` (`money: {sp: 2}`, or a
+  number of cp), else none. `inventory` shows each member's money.
+- **Paying.** Money is taken from the first member in marching order, then
+  the next, and so on, never from a hireling (their purse is their pay). If
+  the others together can't pay, nothing is paid.
+- **Amounts in commands.** `2 silver`, `20 copper coins`, `one gold piece`,
+  `5 sp`. An interaction with `with: money` takes an amount named in the
+  command (`offer 2 silver`, `put 5 copper in brazier`); it does not run if
+  the group can't pay ("You don't have that much"). Condition `amount: {gte:
+  {sp: 2}}` (also `gt`, `lte`, `lt`) tests that amount; effect `pay: $with`
+  pays it, `pay: {sp: 2}` pays a fixed sum.
+- **Ability changes.** Effect `ability: {who: pcs, name: Luck, add: 1}`
+  raises (or lowers) a score, kept within 3 to 18. `who: pcs` selects every
+  living PC, standing or down.
+
+```yaml
+- verbs: [offer, give, put, leave, donate]
+  with: money
+  if: {all: [{amount: {gte: {sp: 2}}}, {not: {flag: knights_blessing}}]}
+  do:
+    - pay: $with
+    - set_flag: knights_blessing
+    - ability: {who: pcs, name: Luck, add: 1}
 ```
 
 ### 7.5 Magic swords

@@ -309,6 +309,39 @@ impl Game {
                 };
                 self.st.object_loc.insert(object, loc);
             }
+            Effect::Ability(a) => {
+                let who = a.who.clone().unwrap_or(Who::Word("each".into()));
+                let Some(key) = crate::tables::ability_name(&a.name) else {
+                    return;
+                };
+                for i in self.select(&who) {
+                    let m = &mut self.st.group[i];
+                    let v = m.abilities.entry(key.to_string()).or_insert(10);
+                    *v = (*v + a.add).clamp(3, 18);
+                    let line = format!(
+                        "{} {} {} ({}).",
+                        m.name,
+                        if a.add >= 0 { "gains" } else { "loses" },
+                        if a.add.abs() == 1 {
+                            format!("1 {key}")
+                        } else {
+                            format!("{} {key}", a.add.abs())
+                        },
+                        *v
+                    );
+                    self.say(line);
+                }
+            }
+            Effect::Pay(p) => {
+                let cp = match p {
+                    crate::scenario::PayArg::With(_) => self.with_money.unwrap_or(0),
+                    crate::scenario::PayArg::Amount(m) => m.cp().unwrap_or(0),
+                };
+                if !self.pay(cp) {
+                    let have = crate::scenario::money_text(self.spendable_money());
+                    self.say(format!("The group can't pay that (it has {have})."));
+                }
+            }
             Effect::Empty(c) => {
                 for id in self.contents(&c.container) {
                     let tagged = c

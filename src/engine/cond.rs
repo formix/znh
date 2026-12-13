@@ -51,6 +51,11 @@ impl Game {
         {
             return false;
         }
+        if let Some(a) = &c.amount
+            && !self.with_money.is_some_and(|v| a.test(v))
+        {
+            return false;
+        }
         if let Some(k) = &c.contains {
             let any = self.contents(&k.container).iter().any(|id| {
                 k.tag
@@ -209,6 +214,14 @@ impl Game {
                     .filter(|i| self.st.group[*i].is_up())
                     .collect(),
                 "leader" | "best" => self.leader().into_iter().collect(),
+                // Every living PC, standing or down.
+                "pcs" => (0..self.st.group.len())
+                    .filter(|i| {
+                        let m = &self.st.group[*i];
+                        m.role == crate::scenario::Role::Pc
+                            && m.status != crate::party::Status::Dead
+                    })
+                    .collect(),
                 "random" => {
                     let a = self.active_up();
                     if a.is_empty() {
