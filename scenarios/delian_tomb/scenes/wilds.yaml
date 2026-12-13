@@ -192,7 +192,7 @@ transitions:
 objects:
   - id: kindling
     name: bundle of kindling
-    nouns: [kindling, bundle, tinder, wood, firewood, fuel]
+    nouns: [kindling, bundle, tinder, wood, firewood, fuel, brambles, branches, sticks, twigs, leaves, deadwood]
     adjectives: [dry, dead]
     portable: true
     copies: true               # gather as many as you like (spec 5.3)

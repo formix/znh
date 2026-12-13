@@ -57,7 +57,7 @@ scenes:
         adjectives: [brass, green, old]
         material: brass
         rules: {container: true, unbreakable: true}
-        state: {fueled: false, lit: false}
+        state: {fueled: false, lit: false, fuel: ""}
         description: >-
           A shallow brass bowl, green with age, on three clawed legs. Old
           coins, beads and a rusted ring lie in the cold ash: offerings,
@@ -72,12 +72,17 @@ scenes:
             minutes: 1
             text: >-
               You heap it over the cold ash, careful not to disturb the
-              offerings.
+              offerings. The brazier is loaded and ready to light.
             do:
               - remove: $with
-              - set_state: {brazier.fueled: true}
+              - set_state: {brazier.fueled: true, brazier.fuel: $with}
+              - set_description:
+                  brazier: >-
+                    A shallow brass bowl, green with age, on three clawed
+                    legs, loaded with the {state.brazier.fuel} over the old
+                    offerings in the ash. It only wants a flame.
             else:
-              text: The bowl is already heaped with fuel.
+              text: The brazier is already loaded with the {state.brazier.fuel}.
           - verbs: [light, kindle, ignite, burn]
             if: {state: {brazier.lit: true}}
             text: The brazier is already burning.
@@ -94,6 +99,11 @@ scenes:
               leap out of the shadow.
             do:
               - set_state: {brazier.lit: true}
+              - set_description:
+                  brazier: >-
+                    The brass brazier blazes on its three clawed legs, the
+                    {state.brazier.fuel} burning bright over the old
+                    offerings.
               - set_scene_state: {antechamber: firelit}
               - reveal: oath_carving
           - verbs: [light, kindle, ignite, burn]

@@ -484,3 +484,53 @@ fn a_campfire_burns_one_bundle() {
     );
     assert_eq!(bundles(&g), 1);
 }
+
+/// Regression: `put bundle in brazier` with a bundle of torches also carried
+/// read as an offering, and `light brazier` then found nothing to burn.
+#[test]
+fn the_kindling_bundle_loads_and_lights_the_brazier() {
+    let mut checked = 0;
+    for seed in 1..=12 {
+        let mut g = Game::new(scenario(), seed);
+        g.start();
+        let path: Vec<&str> = TO_THE_KNOLL
+            .iter()
+            .copied()
+            .filter(|c| *c != "take kindling from hobb")
+            .collect();
+        run(&mut g, &path);
+        run(&mut g, &["attack goblins", "d"]);
+        assert_eq!(g.st.scene, "antechamber", "seed {seed}");
+        if bundles(&g) == 0 {
+            continue; // Hobb bolted with it at the warband (morale).
+        }
+        checked += 1;
+        let out = g.command("put bundle in brazier").join("\n");
+        assert!(
+            out.contains("loaded and ready to light"),
+            "seed {seed}: {out}"
+        );
+        assert_eq!(bundles(&g), 0);
+        let x = g.command("examine brazier").join("\n");
+        assert!(
+            x.contains("loaded with the bundle of kindling"),
+            "seed {seed}: {x}"
+        );
+        let out = g.command("light brazier").join("\n");
+        assert!(out.contains("leap out of the shadow"), "seed {seed}: {out}");
+        let x = g.command("examine brazier").join("\n");
+        assert!(x.contains("blazes"), "seed {seed}: {x}");
+    }
+    assert!(checked >= 3, "only {checked} seeds kept the bundle");
+}
+
+#[test]
+fn brambles_name_the_kindling_bundle() {
+    let mut g = Game::new(scenario(), 7);
+    g.start();
+    run(&mut g, TO_THE_KNOLL);
+    run(&mut g, &["attack goblins", "d"]);
+    let out = g.command("put brambles in brazier").join("\n");
+    assert!(out.contains("loaded and ready to light"), "{out}");
+    assert!(!g.st.flag("made_offering"));
+}

@@ -334,10 +334,35 @@ impl Game {
                         .filter(|r| matches!(r, Ref::Obj(id) if sc.objects[id].interactions.iter().any(|i| self.verb_matches(i, p))))
                         .cloned()
                         .collect();
+                    // Or among things some host's `with` would take
+                    // (`put bundle in brazier`: the kindling, not the torches).
+                    let fits_with: Vec<String> = refs
+                        .iter()
+                        .filter_map(|r| match r {
+                            Ref::Obj(id) => Some(id.clone()),
+                            _ => None,
+                        })
+                        .filter(|id| {
+                            hosts.iter().any(|h| {
+                                sc.objects[h].interactions.iter().any(|i| {
+                                    self.verb_matches(i, p)
+                                        && i.with.as_ref().is_some_and(|w| {
+                                            self.bind_with(w, std::slice::from_ref(id)).is_some()
+                                        })
+                                })
+                            })
+                        })
+                        .collect();
                     if with_verb.len() == 1 {
                         if let Ref::Obj(id) = &with_verb[0] {
                             mentioned.push(id.clone());
                         }
+                    } else if !fits_with.is_empty()
+                        && fits_with
+                            .iter()
+                            .all(|id| base_id(id) == base_id(&fits_with[0]))
+                    {
+                        mentioned.push(fits_with[0].clone());
                     } else if !words.is_empty() && words == &p.direct {
                         unresolved = true;
                     }

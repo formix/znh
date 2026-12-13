@@ -237,11 +237,18 @@ impl Game {
             Effect::SetState(m) => {
                 for (key, v) in m {
                     if let Some((obj, k)) = key.split_once('.') {
+                        // `"$with"` stores the name of the object `with` matched.
+                        let v = match (v.as_str(), &self.with_obj) {
+                            (Some(crate::scenario::WITH_REF), Some(w)) => {
+                                serde_json::Value::String(self.sc.objects[w].name.clone())
+                            }
+                            _ => v.clone(),
+                        };
                         self.st
                             .object_state
                             .entry(obj.to_string())
                             .or_default()
-                            .insert(k.to_string(), v.clone());
+                            .insert(k.to_string(), v);
                     }
                 }
             }

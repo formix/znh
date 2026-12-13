@@ -282,6 +282,18 @@ impl Game {
                 Some(self.st.flag(f).to_string())
             } else if let Some(c) = key.strip_prefix("counter.") {
                 Some(self.st.counters.get(c).copied().unwrap_or(0).to_string())
+            } else if let Some(sk) = key.strip_prefix("state.") {
+                // `{state.brazier.fuel}`: an object's state value.
+                sk.split_once('.').and_then(|(o, k)| {
+                    self.st
+                        .object_state
+                        .get(o)
+                        .and_then(|m| m.get(k))
+                        .map(|v| match v {
+                            serde_json::Value::String(s) => s.clone(),
+                            other => other.to_string(),
+                        })
+                })
             } else if key == "pc.leader" {
                 self.leader().map(|i| self.st.group[i].name.clone())
             } else {

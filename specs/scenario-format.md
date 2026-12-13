@@ -85,8 +85,8 @@ Every text field accepts either a string or the dcc_judge perception map
 description should give all three; a plain string is a shortcut for scenes
 that are always lit.
 
-`{flag.name}`, `{counter.name}` and `{pc.leader}` are substituted at render
-time.
+`{flag.name}`, `{counter.name}`, `{state.object.key}` and `{pc.leader}` are
+substituted at render time.
 
 ## 5. Map elements
 
@@ -185,7 +185,10 @@ carries (`put kindling in brazier`, `put cage in brazier` if someone carried
 it). With only the host named (`fill brazier`), it picks what the group
 carries if all such things are copies of one object; otherwise the player
 must name one. In effects, `remove: $with` removes the object `with`
-matched. **[A]**
+matched, and a `set_state` value `$with` stores its name (`set_state:
+{brazier.fuel: $with}`, shown with `{state.brazier.fuel}`). When a noun fits
+several things (`bundle`: kindling or torches), the one some `with` here
+would take wins. **[A]**
 
 **`copies: true`.** `give_item` or `spawn` of an object that is already
 somewhere makes a new, identical copy (ids `kindling#2`, `kindling#3`...;
