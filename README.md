@@ -23,7 +23,17 @@ cargo test
 In the game: `help`, `look`, `x statue`, `n`/`go north`, `take torches`,
 `search floor`, `ask odda about pip`, `recruit brannoc`, `order brannoc first`,
 `put out the burning barn`, `sneak past the goblins`, `swear oath`, `status`,
-`inventory`, `wait 30`, `time`, `save [file]`, `load <file>`, `quit`.
+`inventory`, `wait 30`, `time`, `save [file]`, `load <file>`, `exit`.
+
+`exit` (or `quit`) asks `Save and exit? (y/n)`; yes saves and leaves. Ctrl+C
+(and Ctrl+D / Ctrl+Z at the prompt) saves and leaves without asking. The game
+is saved to the file last loaded or saved, otherwise `<scenario id>.save.json`
+(e.g. `delian_tomb.save.json`) in the current directory, and the full path is
+printed with the command to resume it:
+
+```
+cargo run -- play scenarios/delian_tomb --load delian_tomb.save.json
+```
 
 ## Status: interpreter core draft (plan step 2)
 

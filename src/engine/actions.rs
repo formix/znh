@@ -28,7 +28,7 @@ const HELP: &str = "Commands: look, examine <thing>, take/drop <thing>, give <th
 go <direction or place> (or n, s, e, w, u, d), open/close <thing>, light/douse torch, talk to <someone>, \
 ask <someone> about <topic>, recruit/dismiss <someone>, order <member> first|last, wait [minutes], camp (8 hours), time, \
 attack <foes>; in combat: fight, flee [direction], parley, surrender. Scenario verbs (read, swear, sneak...) work \
-on the things they fit. save [file], load <file> and quit are handled by the command line.";
+on the things they fit. save [file], load <file> and exit (or quit: asks, then saves) are handled by the command line; Ctrl+C saves and exits.";
 
 fn singular(w: &str) -> Option<&str> {
     w.strip_suffix("es")
