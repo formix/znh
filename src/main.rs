@@ -212,6 +212,29 @@ fn play(dir: &str, opts: &[String]) -> i32 {
     let read = |line: &mut String| stdin.lock().read_line(line).unwrap_or(0);
     loop {
         *autosave.lock().unwrap_or_else(|e| e.into_inner()) = (save_to.clone(), snapshot(&game));
+        // Legacy campaign: a fallen group leaves the world as it is, and the
+        // player picks a new group now or saves and quits (user decision).
+        if game.group_fallen() {
+            print!(
+                "\nThe whole group has fallen; the world stays as it is.\n\
+                 Roll a new group now? (y = new group, n = save and quit) "
+            );
+            io::stdout().flush().ok();
+            let mut answer = String::new();
+            if read(&mut answer) == 0 {
+                println!();
+                return 0;
+            }
+            if matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+                print(&game.command("new group"));
+                continue;
+            }
+            return if save_and_report(dir, &save_to, &snapshot(&game)) {
+                0
+            } else {
+                1
+            };
+        }
         print!("\n> ");
         io::stdout().flush().ok();
         let mut line = String::new();

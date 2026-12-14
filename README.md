@@ -51,6 +51,11 @@ last save of that scenario (the file last saved or loaded, remembered in
 instead; its first save overwrites the default save file. `--load FILE`
 picks a save explicitly. `--seed` only applies to a new game.
 
+When the whole group falls, the world stays as it is and the game asks
+`Roll a new group now? (y = new group, n = save and quit)`. A new group of
+0-level PCs gathers at the start and finds the world as the last one left
+it (spec 7.6).
+
 ## Status: interpreter core draft (plan step 2)
 
 Done:

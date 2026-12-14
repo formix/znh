@@ -724,6 +724,33 @@ if any foe matches a bane, else `voice.purpose` if any matches the purpose.
 Until round-based combat (plan step 3), the `+n` and bane dice are computed
 by the engine but the `fight` placeholder does not roll them.
 
+### 7.6 Legacy campaign
+
+The game is persistent (user decision). The campaign is the game installed
+on the computer: its rules are the game settings, and `znh play` continues
+from the last save unless started with `--new-campaign`.
+
+When no active member of the group stands, the game stops as before (the
+scenario's `group_down` ending, if any, still shows), but the world is kept
+as it is: scene states, flags, counters, defeated and living encounters,
+revealed things and the clock. The player is asked (user decision):
+
+- **y**: a new group of random 0-level PCs (the scenario's `party.pcs`,
+  game settings applied) gathers at the scenario's start scene, and play
+  goes on in the same world. `new group` is the command (it is journaled,
+  so saves replay it).
+- **n**: the game saves and quits. The next launch loads that save and asks
+  the same question.
+
+What happens to the fallen group **[A]**:
+
+- Objects its members carried stay in the scene where it fell, for the next
+  group to find. Starting gear is text only and is lost with its owner.
+- Followers who fled go back to the scene where they were found and can be
+  recruited again. Fallen hirelings and followers are gone.
+- The new group arrives at once: no time passes, so the scenario's clock
+  (deadlines, torches) carries on. Its names never repeat a fallen member's.
+
 ## 8. Modes and combat switching
 
 The engine is always in `exploration` or `combat`.
