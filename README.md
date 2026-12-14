@@ -14,8 +14,8 @@ scenarios written in YAML, using a modified Dungeon Crawl Classics ruleset
 
 ```
 cargo run -- check scenarios/delian_tomb        # load and validate
-cargo run -- play scenarios/delian_tomb         # play (random seed)
-cargo run -- play scenarios/delian_tomb --seed 7
+cargo run -- play scenarios/delian_tomb         # continue the campaign, or a new game
+cargo run -- play scenarios/delian_tomb --new-campaign --seed 7
 cargo run -- play scenarios/delian_tomb --load delian_tomb.save.json
 cargo test
 ```
@@ -43,11 +43,13 @@ same PCs even after the file changes.
 (and Ctrl+D / Ctrl+Z at the prompt) saves and leaves without asking. The game
 is saved to the file last loaded or saved, otherwise `<scenario id>.save.json`
 (e.g. `delian_tomb.save.json`) in the current directory, and the full path is
-printed with the command to resume it:
+printed with the command to resume it.
 
-```
-cargo run -- play scenarios/delian_tomb --load delian_tomb.save.json
-```
+**Legacy campaign.** The game is persistent: `play` picks up the campaign's
+last save of that scenario (the file last saved or loaded, remembered in
+`last_save.txt` beside the settings file). `--new-campaign` starts over
+instead; its first save overwrites the default save file. `--load FILE`
+picks a save explicitly. `--seed` only applies to a new game.
 
 ## Status: interpreter core draft (plan step 2)
 
