@@ -53,7 +53,7 @@ fn every_pc_gets_a_complete_level_zero_sheet() {
         assert!(m.money >= 5);
         let base_hp_max = 4 + ability_modifier(m.ability("Stamina")) + m.lucky("hp");
         assert!(m.max_hp <= base_hp_max.max(1));
-        let sheet = m.sheet().join("\n");
+        let sheet = m.sheet(None).join("\n");
         for part in [
             "─ Abilities ",
             "─ Birth augur ",
@@ -80,7 +80,7 @@ fn every_pc_gets_a_complete_level_zero_sheet() {
         }
         // Every row of the box is the same width.
         let widths: std::collections::BTreeSet<usize> =
-            m.sheet().iter().map(|l| l.chars().count()).collect();
+            m.sheet(None).iter().map(|l| l.chars().count()).collect();
         assert_eq!(widths.len(), 1, "ragged box:\n{sheet}");
     }
     assert_eq!(augurs.len(), 30, "every birth augur comes up");
@@ -288,4 +288,33 @@ fn born_under_the_loom_helps_ability_checks() {
         }
     }
     panic!("never rolled the disarm check");
+}
+
+#[test]
+fn the_sheet_counts_carry_slots_and_picked_up_things() {
+    let mut g = Game::new(scenario(), 3);
+    g.start();
+    for c in ["fight", "go inn"] {
+        g.command(c);
+        while g.in_combat() {
+            g.command("fight");
+        }
+    }
+    g.st.group[0].abilities.insert("Strength".into(), 10);
+    let n = g.st.group[0].gear.len();
+    let out = g.command("status pc1").join("\n");
+    assert!(
+        out.contains(&format!(
+            "Slots: {n}/10 used, {} free (Strength 10)",
+            10 - n
+        )),
+        "{out}"
+    );
+    g.command("pc1, take torches");
+    let out = g.command("status pc1").join("\n");
+    assert!(out.contains("torches"), "{out}");
+    assert!(!out.contains(&format!("Slots: {n}/10")), "{out}");
+    g.st.group[0].abilities.insert("Strength".into(), 1);
+    let out = g.command("status pc1").join("\n");
+    assert!(out.contains("/1 used, overloaded"), "{out}");
 }
