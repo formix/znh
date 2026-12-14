@@ -346,3 +346,27 @@ fn weak_pcs_are_rerolled_under_the_house_rule() {
         }
     }
 }
+
+#[test]
+fn status_takes_the_roster_number() {
+    let mut g = Game::new(scenario(), 3);
+    g.start();
+    for (n, i) in [("1", 0), ("3", 2), ("#4", 3)] {
+        let name = g.st.group[i].name.clone();
+        let out = g.command(&format!("status {n}")).join("\n");
+        assert!(out.contains(&format!("│ {name} ")), "{n}: {out}");
+    }
+    g.command("order pc3 first");
+    let name = g.st.group[0].name.clone();
+    let out = g.command("status 1").join("\n");
+    assert!(
+        out.contains(&format!("│ {name} ")),
+        "follows marching order: {out}"
+    );
+    for n in ["0", "5"] {
+        let out = g.command(&format!("status {n}")).join("\n");
+        assert!(out.contains("No one is number"), "{n}: {out}");
+    }
+    let out = g.command("sheet 2").join("\n");
+    assert_eq!(out.matches("─ Birth augur ").count(), 1, "{out}");
+}

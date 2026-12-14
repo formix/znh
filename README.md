@@ -22,7 +22,7 @@ cargo test
 
 In the game: `help`, `look`, `x statue`, `n`/`go north`, `take torches`,
 `search floor`, `ask odda about pip`, `recruit brannoc`, `order brannoc first`,
-`put out the burning barn`, `sneak past the goblins`, `swear oath`, `status [member]`,
+`put out the burning barn`, `sneak past the goblins`, `swear oath`, `status [member or number]`,
 `sheet`, `inventory`, `wait 30`, `time`, `save [file]`, `load <file>`, `exit`.
 
 `exit` (or `quit`) asks `Save and exit? (y/n)`; yes saves and leaves. Ctrl+C
