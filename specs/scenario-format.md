@@ -513,7 +513,7 @@ Every generated PC gets the full DCC 0-level sheet (DCC core rules, chapter
 | Alignment, XP | random alignment; XP 0 |
 
 Hirelings also roll a birth augur (they are full characters); followers do
-not. `status <member>` shows the sheet, boxed for a terminal (sections: abilities, birth augur, combat, saves, gear and money with carry slots used/free, other); `sheet [member]` and `examine <member>` do too. Bare `status` stays the marching-order roster; bare `sheet` shows every PC and hireling.
+not. `status <member>` (a name, or the number `status` shows in front of them) shows the sheet, boxed for a terminal (sections: abilities, birth augur, combat, saves, gear and money with carry slots used/free, other); `sheet [member]` and `examine <member>` do too. Bare `status` stays the marching-order roster; bare `sheet` shows every PC and hireling.
 
 Where the lucky roll is applied today: ability checks (Born under the loom),
 saves (Lucky sign, Struck by lightning, Lived through famine, Resisted

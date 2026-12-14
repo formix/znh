@@ -24,7 +24,7 @@ enum Found {
 }
 
 const HELP: &str = "Commands: look, examine <thing>, take/drop <thing>, give <thing> to <member>, take <thing> from <member>, \
-<member>, take <thing>, inventory, status [member] (a character sheet; also `sheet`), search [thing], \
+<member>, take <thing>, inventory, status [member or number] (a character sheet; also `sheet`), search [thing], \
 go <direction or place> (or n, s, e, w, u, d), open/close <thing>, light/douse torch, talk to <someone>, \
 ask <someone> about <topic>, recruit/dismiss <someone>, order <member> first|last, wait [minutes], camp (8 hours), time, \
 attack <foes>; in combat: fight, flee [direction], parley, surrender. Scenario verbs (read, swear, sneak...) work \
@@ -839,6 +839,18 @@ impl Game {
             (0..self.st.group.len())
                 .filter(|i| self.st.group[*i].is_active_role())
                 .collect()
+        } else if let [n] = words
+            && let Ok(n) = n.trim_start_matches('#').parse::<usize>()
+        {
+            // The number `status` shows in front of the member.
+            if n == 0 || n > self.st.group.len() {
+                self.say(format!(
+                    "No one is number {n}: the group has {} (see `status`).",
+                    self.st.group.len()
+                ));
+                return;
+            }
+            vec![n - 1]
         } else {
             match self.resolve(words, false) {
                 Found::One(Ref::Member(i)) => vec![i],
