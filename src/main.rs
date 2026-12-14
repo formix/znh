@@ -8,7 +8,11 @@ use znh::{Game, Scenario, Settings};
 
 const USAGE: &str = "usage:
   znh play <scenario-dir> [--seed N] [--load FILE] [--settings FILE]
-                                                     play a scenario
+           [--new-campaign]                          play a scenario
+
+The game is a legacy campaign: `play` picks up the last save of that scenario
+(the file last saved or loaded), unless --new-campaign or --load is given.
+--seed only applies to a new game.
   znh check <scenario-dir>                           load and validate only
 
 Game settings (the campaign rules, such as rerolling weak PCs) are read from
@@ -113,12 +117,14 @@ fn play(dir: &str, opts: &[String]) -> i32 {
     let mut seed: Option<u64> = None;
     let mut load_file: Option<String> = None;
     let mut settings_file: Option<String> = None;
+    let mut new_campaign = false;
     let mut it = opts.iter();
     while let Some(o) = it.next() {
         match o.as_str() {
             "--seed" => seed = it.next().and_then(|s| s.parse().ok()),
             "--load" => load_file = it.next().cloned(),
             "--settings" => settings_file = it.next().cloned(),
+            "--new-campaign" => new_campaign = true,
             _ => {
                 eprintln!("{USAGE}");
                 return 2;
@@ -128,6 +134,37 @@ fn play(dir: &str, opts: &[String]) -> i32 {
     if load(dir).is_none() {
         return 1;
     }
+    let settings_path = settings_file
+        .map(std::path::PathBuf::from)
+        .or_else(Settings::default_path);
+    let marker = settings_path
+        .as_ref()
+        .and_then(|p| p.parent())
+        .map(|d| d.join("last_save.txt"));
+    let _ = MARKER.set(marker.clone());
+    // Read (and on first run create) the settings even when continuing: a
+    // broken file is reported at once. Only a new game uses them.
+    let settings = match &settings_path {
+        Some(path) => match Settings::load(path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("{e}");
+                return 1;
+            }
+        },
+        None => Settings::default(),
+    };
+    // Legacy campaign: pick up where the last save left off.
+    if load_file.is_none() && !new_campaign {
+        load_file = marker.as_ref().and_then(|m| last_save(m, dir));
+        if let Some(f) = &load_file {
+            println!("Continuing the campaign from {f} (--new-campaign starts over).");
+            if seed.is_some() {
+                println!("(--seed is ignored when continuing.)");
+            }
+        }
+    }
+    let game_was_loaded = load_file.is_some();
     let mut game = match &load_file {
         Some(f) => match restore(dir, f) {
             Ok(g) => g,
@@ -143,19 +180,6 @@ fn play(dir: &str, opts: &[String]) -> i32 {
                     .map(|d| d.as_secs())
                     .unwrap_or(1)
             });
-            let settings = match settings_file
-                .map(std::path::PathBuf::from)
-                .or_else(Settings::default_path)
-            {
-                Some(path) => match Settings::load(&path) {
-                    Ok(s) => s,
-                    Err(e) => {
-                        eprintln!("{e}");
-                        return 1;
-                    }
-                },
-                None => Settings::default(),
-            };
             let mut g = Game::with_settings(load(dir).unwrap(), seed, settings);
             print(&g.start());
             g
@@ -163,6 +187,9 @@ fn play(dir: &str, opts: &[String]) -> i32 {
     };
     // Where exiting saves: the file last loaded or saved, else the default.
     let mut save_to = load_file.unwrap_or_else(|| default_save(&game));
+    if game_was_loaded {
+        remember(&save_to);
+    }
     // What Ctrl+C saves: refreshed after every command, written by the
     // handler thread, which then ends the process.
     let autosave = Arc::new(Mutex::new((save_to.clone(), snapshot(&game))));
@@ -234,6 +261,7 @@ fn play(dir: &str, opts: &[String]) -> i32 {
                     Ok(g) => {
                         game = g;
                         save_to = f.to_string();
+                        remember(f);
                     }
                     Err(e) => println!("{e}"),
                 },
@@ -258,9 +286,37 @@ fn snapshot(game: &Game) -> SaveFile {
     }
 }
 
+/// The campaign's "last save" marker: `last_save.txt` beside the settings.
+static MARKER: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+
+/// Record `file` as the campaign's last save (best effort).
+fn remember(file: &str) {
+    if let Some(Some(m)) = MARKER.get() {
+        let abs = std::fs::canonicalize(file)
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|_| file.to_string());
+        if let Some(d) = m.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = std::fs::write(m, abs);
+    }
+}
+
+/// The last save, if it still exists and is a save of this scenario.
+fn last_save(marker: &Path, dir: &str) -> Option<String> {
+    let file = std::fs::read_to_string(marker).ok()?.trim().to_string();
+    let text = std::fs::read_to_string(&file).ok()?;
+    let save: SaveFile = serde_json::from_str(&text).ok()?;
+    let sc = Scenario::load_dir(dir).ok()?;
+    (save.scenario == sc.id).then_some(file)
+}
+
 fn write_save(file: &str, save: &SaveFile) -> bool {
     match std::fs::write(file, serde_json::to_string_pretty(save).unwrap()) {
-        Ok(()) => true,
+        Ok(()) => {
+            remember(file);
+            true
+        }
         Err(e) => {
             println!("Could not save to {file}: {e}");
             false
@@ -277,7 +333,7 @@ fn save_and_report(dir: &str, file: &str, save: &SaveFile) -> bool {
         .map(|p| p.display().to_string())
         .unwrap_or_else(|_| file.to_string());
     println!("Saved to {shown}.");
-    println!("Resume with: znh play {dir} --load {file}");
+    println!("Resume with: znh play {dir} (or --load {file})");
     true
 }
 

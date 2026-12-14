@@ -55,6 +55,7 @@ fn exit_asks_then_saves_and_load_resumes() {
     assert!(out.contains("Save and exit? (y/n) Carrying on."));
     assert!(out.contains("Resume with: znh play"));
     assert!(out.contains(&format!("--load {SAVE}")));
+    assert!(out.contains("Resume with: znh play"));
     assert_eq!(saved_commands(&dir), vec!["look"]);
 
     // Resume, play on, exit again: the same file grows.
@@ -152,7 +153,7 @@ fn game_settings_are_created_read_and_kept_in_the_save() {
     // A stricter campaign rule applies to new games.
     std::fs::write(dir.join("settings.yaml"), "min_total_modifier: 4\n").unwrap();
     for seed in ["1", "2", "3"] {
-        let out = znh(&dir, &["--seed", seed], "sheet\nsave\n");
+        let out = znh(&dir, &["--new-campaign", "--seed", seed], "sheet\nsave\n");
         let totals = sheet_totals(&out);
         assert_eq!(totals.len(), 4, "{out}");
         assert!(totals.iter().all(|t| *t >= 4), "{totals:?}\n{out}");
@@ -176,4 +177,26 @@ fn game_settings_are_created_read_and_kept_in_the_save() {
         .status()
         .unwrap();
     assert!(!st.success());
+}
+
+#[test]
+fn the_campaign_continues_from_the_last_save_unless_new_campaign() {
+    let dir = workdir("legacy");
+    znh(&dir, &["--seed", "3"], "look\nexit\ny\n");
+    // Plain `play` picks up the last save.
+    let out = znh(&dir, &[], "time\nexit\ny\n");
+    assert!(out.contains("Continuing the campaign from"), "{out}");
+    assert!(out.contains("Restored 1 commands."), "{out}");
+    assert_eq!(saved_commands(&dir), vec!["look", "time"]);
+    // The last save follows `save FILE`.
+    znh(&dir, &[], "save other.json\nwait 10\nexit\ny\n");
+    let out = znh(&dir, &[], "exit\ny\n");
+    assert!(out.contains("other.json"), "{out}");
+    assert!(out.contains("Restored 3 commands."), "{out}");
+    // --new-campaign starts over.
+    let out = znh(&dir, &["--new-campaign", "--seed", "5"], "exit\ny\n");
+    assert!(!out.contains("Continuing"), "{out}");
+    assert!(saved_commands(&dir).is_empty());
+    let out = znh(&dir, &[], "exit\ny\n");
+    assert!(out.contains("Restored 0 commands."), "{out}");
 }
