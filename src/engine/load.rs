@@ -441,6 +441,22 @@ impl Game {
 
     // -- inventory -----------------------------------------------------------
 
+    /// A member's load for the character sheet.
+    pub(super) fn load_of(&self, i: usize) -> crate::party::Load {
+        let m = &self.st.group[i];
+        let mut items: Vec<String> = m.gear.iter().map(|g| gear_name(g)).collect();
+        items.extend(
+            self.objects_of(i)
+                .iter()
+                .map(|o| self.item_name(&Item::Obj(o.clone()))),
+        );
+        crate::party::Load {
+            used: self.used_slots(i),
+            capacity: self.capacity(i),
+            items,
+        }
+    }
+
     pub(super) fn load_lines(&self) -> Vec<String> {
         let mut lines = Vec::new();
         for i in 0..self.st.group.len() {

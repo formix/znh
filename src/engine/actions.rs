@@ -774,7 +774,7 @@ impl Game {
                 }
             }
             Found::One(Ref::Member(i)) => {
-                for l in self.st.group[i].sheet() {
+                for l in self.st.group[i].sheet(Some(&self.load_of(i))) {
                     self.say(l);
                 }
             }
@@ -855,7 +855,7 @@ impl Game {
         for i in who {
             // A blank line first keeps the box clear of the prompt.
             self.say(String::new());
-            for l in self.st.group[i].sheet() {
+            for l in self.st.group[i].sheet(Some(&self.load_of(i))) {
                 self.say(l);
             }
         }

@@ -429,6 +429,15 @@ fn signed(n: i32) -> String {
     format!("{n:+}")
 }
 
+/// What a member carries, for the sheet (spec 7.2): slots used, carry
+/// slots (Strength) and the items, gear and picked-up objects alike.
+#[derive(Debug, Clone)]
+pub struct Load {
+    pub used: u32,
+    pub capacity: u32,
+    pub items: Vec<String>,
+}
+
 /// Inside width of the boxed character sheet, in characters.
 const SHEET_WIDTH: usize = 58;
 
@@ -519,8 +528,9 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 }
 
 impl Member {
-    /// The full DCC character sheet, boxed for a terminal.
-    pub fn sheet(&self) -> Vec<String> {
+    /// The full DCC character sheet, boxed for a terminal. With `load`, the
+    /// gear section shows carry slots and everything the member holds.
+    pub fn sheet(&self, load: Option<&Load>) -> Vec<String> {
         let mut b = Boxed::new();
         b.split_row(
             &self.name,
@@ -609,11 +619,26 @@ impl Member {
         );
 
         b.section("Gear and money");
-        if self.gear.is_empty() {
+        let carried: Vec<String> = match load {
+            Some(l) => l.items.clone(),
+            None => self.gear.iter().map(|g| g.replace('_', " ")).collect(),
+        };
+        if let Some(l) = load {
+            let mut slots = format!(
+                "Slots: {}/{} used, {} free",
+                l.used,
+                l.capacity,
+                l.capacity.saturating_sub(l.used)
+            );
+            if l.used > l.capacity {
+                slots = format!("Slots: {}/{} used, overloaded", l.used, l.capacity);
+            }
+            b.row(&format!("{slots} (Strength {})", self.ability("Strength")));
+        }
+        if carried.is_empty() {
             b.row("Gear: nothing.");
         } else {
-            let gear: Vec<String> = self.gear.iter().map(|g| g.replace('_', " ")).collect();
-            b.row(&format!("Gear: {}", gear.join(", ")));
+            b.row(&format!("Gear: {}", carried.join(", ")));
         }
         b.row(&format!(
             "Money: {}",
