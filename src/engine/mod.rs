@@ -8,6 +8,7 @@ mod actions;
 mod combat;
 mod cond;
 mod effects;
+mod legacy;
 mod load;
 pub mod state;
 mod sword;
@@ -130,30 +131,8 @@ impl Game {
             .iter()
             .map(|n| (n.id.clone(), n.scene.clone()))
             .collect();
-        let pcs = sc.party.pcs.as_ref().map(|p| p.count).unwrap_or(4);
-        let mut group: Vec<Member> = Vec::new();
-        // PCs never share a name with each other or with the scenario's people.
-        let reserved: Vec<String> = sc
-            .characters
-            .iter()
-            .map(|(id, c)| {
-                c.name
-                    .clone()
-                    .unwrap_or_else(|| crate::party::capitalize(id))
-            })
-            .chain(sc.npcs.iter().map(|n| crate::party::capitalize(&n.id)))
-            .collect();
         let mut sheet = sheet_rng(seed, "pcs");
-        // A campaign rule: game settings, not the scenario (user decision).
-        let min_total = settings.min_total_modifier;
-        for i in 0..pcs as usize {
-            let taken: Vec<String> = group
-                .iter()
-                .map(|m| m.name.clone())
-                .chain(reserved.iter().cloned())
-                .collect();
-            group.push(generate_pc(&mut rng, &mut sheet, i, &taken, min_total));
-        }
+        let group = roll_pcs(&sc, &mut rng, &mut sheet, &settings, &[]);
 
         let st = State {
             now: start_minute,
@@ -192,6 +171,8 @@ impl Game {
             pending: None,
             pending_camp: false,
             sword_greeted: BTreeSet::new(),
+            fallen: Vec::new(),
+            groups: 1,
         };
         Game {
             sc,
@@ -233,8 +214,13 @@ impl Game {
             return vec![];
         }
         self.journal.push(input.to_string());
-        if self.st.ended.is_some() {
+        if self.group_fallen() && legacy::is_new_group(input) {
+            self.new_group();
+        } else if self.st.ended.is_some() {
             self.say("The game is over.".to_string());
+            if self.group_fallen() {
+                self.say("(`new group` brings fresh adventurers into this world.)".into());
+            }
         } else {
             self.run_command(input);
         }
@@ -746,6 +732,46 @@ impl Game {
 
 fn capital(s: &str) -> String {
     crate::party::capitalize(s)
+}
+
+/// The scenario's random 0-level PCs. Names never repeat each other, the
+/// scenario's people or `also_taken` (fallen groups).
+pub(crate) fn roll_pcs(
+    sc: &Scenario,
+    rng: &mut Rng,
+    sheet: &mut Rng,
+    settings: &crate::Settings,
+    also_taken: &[String],
+) -> Vec<Member> {
+    let pcs = sc.party.pcs.as_ref().map(|p| p.count).unwrap_or(4);
+    let reserved: Vec<String> = sc
+        .characters
+        .iter()
+        .map(|(id, c)| {
+            c.name
+                .clone()
+                .unwrap_or_else(|| crate::party::capitalize(id))
+        })
+        .chain(sc.npcs.iter().map(|n| crate::party::capitalize(&n.id)))
+        .chain(also_taken.iter().cloned())
+        .collect();
+    let mut group: Vec<Member> = Vec::new();
+    for i in 0..pcs as usize {
+        let taken: Vec<String> = group
+            .iter()
+            .map(|m| m.name.clone())
+            .chain(reserved.iter().cloned())
+            .collect();
+        // The minimum total modifier is a campaign rule: game settings.
+        group.push(generate_pc(
+            rng,
+            sheet,
+            i,
+            &taken,
+            settings.min_total_modifier,
+        ));
+    }
+    group
 }
 
 /// A generator for character sheet rolls (birth augur, starting equipment),

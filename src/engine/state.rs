@@ -145,6 +145,10 @@ pub struct State {
     pub pending_camp: bool,
     /// (sword, member id): members a magic sword has greeted (spec 7.5).
     pub sword_greeted: BTreeSet<(String, String)>,
+    /// Names of every member of the groups that fell (legacy campaign).
+    pub fallen: Vec<String>,
+    /// How many groups have played this world, the current one included.
+    pub groups: u32,
 }
 
 impl State {

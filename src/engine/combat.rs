@@ -121,6 +121,12 @@ impl Game {
                 return;
             }
         }
+        // No ending took it: the fallen group still stops the game.
+        if outcome == Outcome::GroupDown {
+            self.say("Every member of the group is down.".into());
+            self.st.ended = Some("group_down".into());
+            self.say("*** THE END (group_down) ***".into());
+        }
     }
 
     /// `fight`: placeholder until step 3, the group wins.
