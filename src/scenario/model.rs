@@ -113,6 +113,11 @@ pub struct PcsDef {
     #[serde(default)]
     pub level: u32,
     pub generate: Option<String>,
+    /// House rule (Purple Sorcerer's "minimum total ability bonus"): a
+    /// generated PC whose six ability modifiers add up to less than this
+    /// rolls its abilities again. Default `party::MIN_TOTAL_MODIFIER`;
+    /// -18 turns it off.
+    pub min_total_modifier: Option<i32>,
 }
 
 fn four() -> u32 {
