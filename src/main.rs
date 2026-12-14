@@ -4,11 +4,17 @@ use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
-use znh::{Game, Scenario};
+use znh::{Game, Scenario, Settings};
 
 const USAGE: &str = "usage:
-  znh play <scenario-dir> [--seed N] [--load FILE]   play a scenario
+  znh play <scenario-dir> [--seed N] [--load FILE] [--settings FILE]
+                                                     play a scenario
   znh check <scenario-dir>                           load and validate only
+
+Game settings (the campaign rules, such as rerolling weak PCs) are read from
+--settings FILE, else $ZNH_SETTINGS, else settings.yaml in %APPDATA%\\znh
+(Windows) or ~/.config/znh; the file is created with the defaults when
+missing. A save keeps the settings its game started with.
 
 In the game, `save [FILE]` writes a save (default: <scenario id>.save.json in
 the current directory), `load FILE` restores one, and `exit` (or `quit`) asks
@@ -21,6 +27,9 @@ struct SaveFile {
     znh_save: u32,
     scenario: String,
     seed: u64,
+    /// The game settings the game started with (older saves: defaults).
+    #[serde(default)]
+    settings: Settings,
     /// The change log: every command since the start, replayed on load.
     commands: Vec<String>,
 }
@@ -103,11 +112,13 @@ fn wrap(text: &str, width: usize) -> String {
 fn play(dir: &str, opts: &[String]) -> i32 {
     let mut seed: Option<u64> = None;
     let mut load_file: Option<String> = None;
+    let mut settings_file: Option<String> = None;
     let mut it = opts.iter();
     while let Some(o) = it.next() {
         match o.as_str() {
             "--seed" => seed = it.next().and_then(|s| s.parse().ok()),
             "--load" => load_file = it.next().cloned(),
+            "--settings" => settings_file = it.next().cloned(),
             _ => {
                 eprintln!("{USAGE}");
                 return 2;
@@ -132,7 +143,20 @@ fn play(dir: &str, opts: &[String]) -> i32 {
                     .map(|d| d.as_secs())
                     .unwrap_or(1)
             });
-            let mut g = Game::new(load(dir).unwrap(), seed);
+            let settings = match settings_file
+                .map(std::path::PathBuf::from)
+                .or_else(Settings::default_path)
+            {
+                Some(path) => match Settings::load(&path) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        eprintln!("{e}");
+                        return 1;
+                    }
+                },
+                None => Settings::default(),
+            };
+            let mut g = Game::with_settings(load(dir).unwrap(), seed, settings);
             print(&g.start());
             g
         }
@@ -229,6 +253,7 @@ fn snapshot(game: &Game) -> SaveFile {
         znh_save: 1,
         scenario: game.scenario().id.clone(),
         seed: game.seed(),
+        settings: game.settings().clone(),
         commands: game.journal().to_vec(),
     }
 }
@@ -266,7 +291,7 @@ fn restore(dir: &str, file: &str) -> Result<Game, String> {
             save.scenario, sc.id
         ));
     }
-    let mut g = Game::replay(sc, save.seed, &save.commands);
+    let mut g = Game::replay_with(sc, save.seed, save.settings.clone(), &save.commands);
     println!("Restored {} commands.", save.commands.len());
     print(&g.look());
     Ok(g)

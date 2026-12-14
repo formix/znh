@@ -6,7 +6,9 @@ pub mod engine;
 pub mod parser;
 pub mod party;
 pub mod scenario;
+pub mod settings;
 pub mod tables;
 
 pub use engine::Game;
 pub use scenario::Scenario;
+pub use settings::Settings;

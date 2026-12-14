@@ -25,6 +25,20 @@ In the game: `help`, `look`, `x statue`, `n`/`go north`, `take torches`,
 `put out the burning barn`, `sneak past the goblins`, `swear oath`, `status [member or number]`,
 `sheet`, `inventory`, `wait 30`, `time`, `save [file]`, `load <file>`, `exit`.
 
+**Game settings.** The campaign rules live in one settings file on the
+computer, not in scenarios: `--settings FILE`, else `$ZNH_SETTINGS`, else
+`%APPDATA%\znh\settings.yaml` (Windows) or `~/.config/znh/settings.yaml`.
+The first run writes it with the defaults:
+
+```yaml
+# A new 0-level PC whose six ability modifiers add up to less than this
+# rerolls all six (3d6 in order). House rule, not DCC. From -18 (off) to 5.
+min_total_modifier: 0
+```
+
+A save keeps the settings its game started with, so loading it replays the
+same PCs even after the file changes.
+
 `exit` (or `quit`) asks `Save and exit? (y/n)`; yes saves and leaves. Ctrl+C
 (and Ctrl+D / Ctrl+Z at the prompt) saves and leaves without asking. The game
 is saved to the file last loaded or saved, otherwise `<scenario id>.save.json`

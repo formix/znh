@@ -297,8 +297,8 @@ fn finish_sheet(m: &mut Member, sheet: &mut Rng, equipment: bool) {
 /// House rule, not DCC (user decision): a generated PC whose six ability
 /// modifiers total less than this rerolls all six (3d6 in order again).
 /// Purple Sorcerer's generator has the same option ("Minimum Total Ability
-/// Bonus Allowed Per Sheet"). It is a campaign rule (a campaign chains
-/// scenarios), not a scenario setting; until campaigns exist it is fixed here.
+/// Bonus Allowed Per Sheet"). It is a campaign rule, read from the game
+/// settings (`Settings::min_total_modifier`); this is its default.
 pub const MIN_TOTAL_MODIFIER: i32 = 0;
 
 /// Sum of the six Table 1-1 modifiers.
