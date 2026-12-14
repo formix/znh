@@ -1,0 +1,255 @@
+//! The DCC 0-level character sheet: birth augur, derived values, starting
+//! equipment, and the lucky roll applied where the engine rolls.
+
+use znh::dice::Rng;
+use znh::party::{Augur, Member, generate_pc};
+use znh::tables::{ability_modifier, race_speed};
+use znh::{Game, Scenario};
+
+fn scenario() -> Scenario {
+    Scenario::load_dir(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/scenarios/delian_tomb"
+    ))
+    .expect("Delian Tomb loads")
+}
+
+fn pcs(n: u64) -> Vec<Member> {
+    (0..n)
+        .map(|s| {
+            let mut rng = Rng::new(s);
+            let mut sheet = Rng::new(s ^ 0xABCD);
+            generate_pc(&mut rng, &mut sheet, 0, &[])
+        })
+        .collect()
+}
+
+fn with_augur(m: &mut Member, applies_to: &str, modifier: i32) {
+    m.augur = Some(Augur {
+        roll: 0,
+        name: "test".into(),
+        applies_to: applies_to.into(),
+        modifier,
+    });
+}
+
+#[test]
+fn every_pc_gets_a_complete_level_zero_sheet() {
+    let mut augurs = std::collections::BTreeSet::new();
+    for m in pcs(400) {
+        let a = m.augur.as_ref().expect("birth augur");
+        assert!((1..=30).contains(&a.roll));
+        augurs.insert(a.roll);
+        // The lucky roll is the Luck modifier at creation.
+        assert_eq!(a.modifier, ability_modifier(m.ability("Luck")));
+        assert_eq!(m.level, 0);
+        assert_eq!(m.xp, 0);
+        assert!(m.hp >= 1 && m.hp == m.max_hp);
+        assert!(m.languages.contains(&"Common".to_string()));
+        let w = m.trained_weapon.clone().expect("trained weapon");
+        assert_eq!(m.gear[0], w);
+        // Weapon, trade good (unless it was coins) and one d24 item.
+        assert!(m.gear.len() == 2 || m.gear.len() == 3, "{:?}", m.gear);
+        assert!(m.money >= 5);
+        let base_hp_max = 4 + ability_modifier(m.ability("Stamina")) + m.lucky("hp");
+        assert!(m.max_hp <= base_hp_max.max(1));
+        let sheet = m.sheet().join("\n");
+        for part in [
+            "Birth augur:",
+            "HP ",
+            "AC ",
+            "initiative",
+            "speed",
+            "Saves: Reflex",
+            "Attack (d20)",
+            "Trained weapon:",
+            "Languages:",
+            "Gear:",
+            "Money:",
+            "XP 0",
+        ] {
+            assert!(sheet.contains(part), "{part} missing:\n{sheet}");
+        }
+    }
+    assert_eq!(augurs.len(), 30, "every birth augur comes up");
+}
+
+#[test]
+fn coin_trade_goods_go_to_the_purse() {
+    let m = pcs(3000)
+        .into_iter()
+        .find(|m| m.occupation == "Tax collector")
+        .expect("a tax collector");
+    assert!(m.money >= 105, "100 cp + 5d12: {}", m.money);
+    assert!(!m.gear.iter().any(|g| g.contains("cp")), "{:?}", m.gear);
+}
+
+#[test]
+fn derived_values_follow_dcc_and_the_augur() {
+    let mut m = pcs(1).remove(0);
+    for a in [
+        "Strength",
+        "Agility",
+        "Stamina",
+        "Personality",
+        "Intelligence",
+    ] {
+        m.abilities.insert(a.into(), 10);
+    }
+    m.abilities.insert("Agility".into(), 16); // +2
+    m.race = "Human".into();
+    with_augur(&mut m, "skill_checks", 2);
+    assert_eq!(m.skill_bonus(), 2);
+    assert_eq!(m.save("Reflex", false, false), 2, "not a save augur");
+    assert_eq!(m.ac(), 12);
+    assert_eq!(m.initiative(), 2);
+    assert_eq!(m.save("Reflex", false, false), 2);
+    assert_eq!(m.save("Fortitude", false, false), 0);
+    assert_eq!(m.speed(), race_speed("Human"));
+
+    with_augur(&mut m, "ac", 2);
+    assert_eq!(m.ac(), 14);
+    with_augur(&mut m, "initiative", -1);
+    assert_eq!(m.initiative(), 1);
+    with_augur(&mut m, "speed", 1);
+    assert_eq!(m.speed(), 35);
+    with_augur(&mut m, "saves", 1);
+    assert_eq!(m.save("Will", false, false), 1);
+    with_augur(&mut m, "fortitude", 3);
+    assert_eq!(m.save("Fortitude", false, false), 3);
+    assert_eq!(m.save("Reflex", false, false), 2);
+    with_augur(&mut m, "trap_saves", 1);
+    assert_eq!(m.save("Reflex", false, false), 2);
+    assert_eq!(m.save("Reflex", true, false), 3);
+    with_augur(&mut m, "melee_attack", 1);
+    assert_eq!(m.melee_attack(None), 1);
+    assert_eq!(m.missile_attack(None), 2);
+    let w = m.trained_weapon.clone().unwrap();
+    with_augur(&mut m, "starting_weapon", 2);
+    assert_eq!(m.melee_attack(Some(&w)), 2);
+    assert_eq!(m.melee_attack(Some("Longbow-not-trained")), 0);
+    with_augur(&mut m, "fumbles", -1);
+    assert_eq!(m.lucky("fumbles"), -2, "Broken Star counts double");
+}
+
+#[test]
+fn the_sheet_command_shows_every_pc() {
+    let mut g = Game::new(scenario(), 3);
+    g.start();
+    let out = g.command("sheet").join("\n");
+    assert_eq!(out.matches("Birth augur:").count(), 4, "{out}");
+    let name = g.st.group[1].name.clone();
+    let out = g
+        .command(&format!("sheet {}", name.to_lowercase()))
+        .join("\n");
+    assert_eq!(out.matches("Birth augur:").count(), 1, "{out}");
+    assert!(out.starts_with(&name), "{out}");
+    let out = g
+        .command(&format!("examine {}", name.to_lowercase()))
+        .join("\n");
+    assert!(out.contains("Saves: Reflex"), "{out}");
+}
+
+#[test]
+fn bountiful_harvest_adds_hit_points() {
+    // Same game dice (abilities, hp); only the sheet dice (augur) change.
+    let main = (0..)
+        .find(|s| {
+            let m = generate_pc(&mut Rng::new(*s), &mut Rng::new(0), 0, &[]);
+            ability_modifier(m.ability("Luck")) != 0
+        })
+        .unwrap();
+    let pc = |t: u64| generate_pc(&mut Rng::new(main), &mut Rng::new(t), 0, &[]);
+    let harvest = (0..5000)
+        .map(pc)
+        .find(|m| m.lucky("hp") != 0)
+        .expect("Bountiful harvest");
+    let plain = (0..5000).map(pc).find(|m| m.lucky("hp") == 0).unwrap();
+    assert_eq!(harvest.max_hp, (plain.max_hp + harvest.lucky("hp")).max(1));
+}
+
+/// The group in the blade hall, every PC human, mid-sized and plain
+/// (Personality 10, Agility 10), with the same augur.
+fn in_the_blade_hall(seed: u64, applies_to: &str, modifier: i32) -> Game {
+    let mut g = Game::new(scenario(), seed);
+    g.start();
+    for c in [
+        "fight",
+        "go inn",
+        "pc1, take torches",
+        "e",
+        "n",
+        "n",
+        "attack goblins",
+        "d",
+    ] {
+        g.command(c);
+        while g.in_combat() {
+            g.command("fight");
+        }
+    }
+    for m in &mut g.st.group {
+        m.race = "Human".into();
+        m.traits.clear();
+        m.abilities.insert("Personality".into(), 10);
+        m.abilities.insert("Agility".into(), 10);
+        m.abilities.insert("Strength".into(), 10);
+        with_augur(m, applies_to, modifier);
+    }
+    g.command("light torch");
+    g.command("n");
+    g
+}
+
+#[test]
+fn guardian_angel_helps_the_reflex_save_against_the_blade() {
+    for seed in 1..40 {
+        let mut g = in_the_blade_hall(seed, "trap_saves", 3);
+        if g.st.scene != "blade_hall" {
+            continue;
+        }
+        let out = g.command("w").join("\n");
+        if !out.contains("Reflex save") {
+            continue;
+        }
+        assert!(out.contains("+3 augur"), "{out}");
+        return;
+    }
+    panic!("never reached the blade trap");
+}
+
+#[test]
+fn fox_cunning_finds_and_disarms_the_trap() {
+    for seed in 1..40 {
+        let mut g = in_the_blade_hall(seed, "find_traps", 20);
+        if g.st.scene != "blade_hall" {
+            continue;
+        }
+        let out = g.command("search flagstones").join("\n");
+        assert!(out.contains("loose flagstone"), "{out}");
+        let out = g.command("jam the flagstone").join("\n");
+        assert!(
+            out.contains("+20 augur") && out.contains("success"),
+            "{out}"
+        );
+        return;
+    }
+    panic!("never reached the blade hall");
+}
+
+#[test]
+fn born_under_the_loom_helps_ability_checks() {
+    for seed in 1..40 {
+        let mut g = in_the_blade_hall(seed, "skill_checks", 2);
+        if g.st.scene != "blade_hall" {
+            continue;
+        }
+        g.command("search flagstones");
+        let out = g.command("jam the flagstone").join("\n");
+        if out.contains("Agility check") {
+            assert!(out.contains("+2 augur"), "{out}");
+            return;
+        }
+    }
+    panic!("never rolled the disarm check");
+}

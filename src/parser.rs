@@ -16,7 +16,11 @@ pub const BUILTIN: &[(&str, &[&str])] = &[
     ("take", &["take", "get", "grab", "pick up", "collect"]),
     ("drop", &["drop", "put down", "discard"]),
     ("inventory", &["inventory", "inv", "i"]),
-    ("status", &["status", "party", "stats", "sheet", "group"]),
+    ("status", &["status", "party", "group"]),
+    (
+        "sheet",
+        &["sheet", "sheets", "stats", "character sheet", "character"],
+    ),
     (
         "search",
         &[

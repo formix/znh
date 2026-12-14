@@ -2,7 +2,10 @@
 
 use crate::dice::Rng;
 use crate::scenario::{CharacterDef, Role};
-use crate::tables::{ABILITIES, ability_modifier, ability_name, race_traits, tables};
+use crate::tables::{
+    ABILITIES, ability_modifier, ability_name, birth_augur, race_speed, race_traits,
+    starting_equipment, tables,
+};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11,6 +14,78 @@ pub enum Status {
     /// At 0 hp or below.
     Down,
     Dead,
+}
+
+/// Birth augur and lucky roll (DCC Table 1-2).
+#[derive(Debug, Clone)]
+pub struct Augur {
+    /// The d30 roll.
+    pub roll: i32,
+    pub name: String,
+    /// What it modifies, as in `birth_augurs.yaml` (`saves`, `ac`, `hp`...).
+    pub applies_to: String,
+    /// The Luck modifier at creation. DCC: permanent, it does not change
+    /// when Luck is spent or lost later.
+    pub modifier: i32,
+}
+
+impl Augur {
+    pub fn roll(rng: &mut Rng, luck: i32) -> Augur {
+        let roll = rng.die(30);
+        let a = birth_augur(roll);
+        Augur {
+            roll,
+            name: a.name.clone(),
+            applies_to: a.applies_to.clone(),
+            modifier: ability_modifier(luck),
+        }
+    }
+
+    /// Human text for the sheet: "Lucky sign (saving throws) +1".
+    pub fn describe(&self) -> String {
+        format!(
+            "{} ({}) {:+}",
+            self.name,
+            augur_target_text(&self.applies_to),
+            self.modifier
+        )
+    }
+}
+
+fn augur_target_text(t: &str) -> &'static str {
+    match t {
+        "attack" => "all attack rolls",
+        "melee_attack" => "melee attack rolls",
+        "missile_attack" => "missile fire attack rolls",
+        "unarmed_attack" => "unarmed attack rolls",
+        "mounted_attack" => "mounted attack rolls",
+        "damage" => "all damage rolls",
+        "melee_damage" => "melee damage rolls",
+        "missile_damage" => "missile fire damage rolls",
+        "starting_weapon" => "attack and damage with the starting weapon",
+        "skill_checks" => "skill checks",
+        "find_traps" => "finding and disabling traps",
+        "find_secret_doors" => "finding secret doors",
+        "spell_checks" => "spell checks",
+        "spell_damage" => "spell damage",
+        "turn_unholy" => "turn unholy checks",
+        "magical_healing" => "magical healing",
+        "saves" => "saving throws",
+        "trap_saves" => "saving throws to escape traps",
+        "poison_saves" => "saving throws against poison",
+        "reflex" => "Reflex saves",
+        "fortitude" => "Fortitude saves",
+        "will" => "Will saves",
+        "ac" => "Armor Class",
+        "initiative" => "initiative",
+        "hp" => "hit points, each level",
+        "crits" => "critical hit tables",
+        "corruption" => "corruption rolls",
+        "fumbles" => "fumbles",
+        "languages" => "number of languages",
+        "speed" => "speed, 5' per point",
+        _ => "unknown",
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -38,6 +113,13 @@ pub struct Member {
     pub money: i64,
     /// Lawful, Neutral or Chaotic (DCC).
     pub alignment: String,
+    /// Birth augur and lucky roll; `None` for scenario characters that
+    /// were not rolled (followers).
+    pub augur: Option<Augur>,
+    /// The one weapon a 0-level character is trained in (its occupation's).
+    pub trained_weapon: Option<String>,
+    pub languages: Vec<String>,
+    pub xp: u32,
 }
 
 impl Member {
@@ -48,6 +130,97 @@ impl Member {
 
     pub fn modifier(&self, name: &str) -> i32 {
         ability_modifier(self.ability(name))
+    }
+
+    /// The lucky roll modifier when the birth augur affects `target`
+    /// (a `birth_augurs.yaml` `applies_to` value), else 0. DCC Table 1-2
+    /// footnote: the Warrior's arm and Broken Star modifiers count double
+    /// for crits and fumbles.
+    pub fn lucky(&self, target: &str) -> i32 {
+        match &self.augur {
+            Some(a) if a.applies_to == target => match target {
+                "crits" | "fumbles" => 2 * a.modifier,
+                _ => a.modifier,
+            },
+            _ => 0,
+        }
+    }
+
+    /// DCC saving throw modifier: Reflex (Agility), Fortitude (Stamina) or
+    /// Will (Personality), plus the lucky roll when it applies. `trap` adds
+    /// Guardian angel, `poison` Survived a spider bite.
+    pub fn save(&self, save: &str, trap: bool, poison: bool) -> i32 {
+        let (ability, own) = match save {
+            "Reflex" => ("Agility", "reflex"),
+            "Fortitude" => ("Stamina", "fortitude"),
+            _ => ("Personality", "will"),
+        };
+        let mut m = self.modifier(ability) + self.lucky("saves") + self.lucky(own);
+        if trap {
+            m += self.lucky("trap_saves");
+        }
+        if poison {
+            m += self.lucky("poison_saves");
+        }
+        m
+    }
+
+    /// DCC Armor Class: 10 + Agility modifier (+ Charmed house). No worn
+    /// armour yet: the engine has no `wear` action.
+    pub fn ac(&self) -> i32 {
+        10 + self.modifier("Agility") + self.lucky("ac")
+    }
+
+    /// Initiative modifier: Agility (+ Speed of the cobra).
+    pub fn initiative(&self) -> i32 {
+        self.modifier("Agility") + self.lucky("initiative")
+    }
+
+    /// Speed in feet: race base, Wild child adds 5' per point.
+    pub fn speed(&self) -> i32 {
+        (race_speed(&self.race) + 5 * self.lucky("speed")).max(5)
+    }
+
+    /// Melee attack modifier (level 0: no attack bonus), with the weapon used.
+    pub fn melee_attack(&self, weapon: Option<&str>) -> i32 {
+        self.modifier("Strength")
+            + self.lucky("attack")
+            + self.lucky("melee_attack")
+            + self.weapon_luck(weapon)
+    }
+
+    /// Missile fire attack modifier.
+    pub fn missile_attack(&self, weapon: Option<&str>) -> i32 {
+        self.modifier("Agility")
+            + self.lucky("attack")
+            + self.lucky("missile_attack")
+            + self.weapon_luck(weapon)
+    }
+
+    /// Melee damage modifier: Strength plus damage augurs.
+    pub fn melee_damage(&self, weapon: Option<&str>) -> i32 {
+        self.modifier("Strength")
+            + self.lucky("damage")
+            + self.lucky("melee_damage")
+            + self.weapon_luck(weapon)
+    }
+
+    /// Missile fire damage modifier (no ability modifier in DCC).
+    pub fn missile_damage(&self, weapon: Option<&str>) -> i32 {
+        self.lucky("damage") + self.lucky("missile_damage") + self.weapon_luck(weapon)
+    }
+
+    /// Pack hunter: the lucky roll applies with the starting weapon only.
+    fn weapon_luck(&self, weapon: Option<&str>) -> i32 {
+        match (weapon, &self.trained_weapon) {
+            (Some(w), Some(t)) if w.eq_ignore_ascii_case(t) => self.lucky("starting_weapon"),
+            _ => 0,
+        }
+    }
+
+    /// Skill checks (ability checks) get Born under the loom.
+    pub fn skill_bonus(&self) -> i32 {
+        self.lucky("skill_checks")
     }
 
     pub fn is_active_role(&self) -> bool {
@@ -90,8 +263,40 @@ fn pick_race(rng: &mut Rng) -> String {
     names[i].clone()
 }
 
-/// A random 0-level PC (DCC character creation, as in dcc_judge).
-pub fn generate_pc(rng: &mut Rng, index: usize, taken: &[String]) -> Member {
+/// [A] Languages at level 0: everyone speaks Common; demihumans also speak
+/// their race's tongue. DCC gives extra languages (Intelligence, Birdsong)
+/// from Appendix L, which dcc_judge has no table for, so they are not rolled.
+fn base_languages(race: &str) -> Vec<String> {
+    let mut v = vec!["Common".to_string()];
+    match race {
+        "Dwarf" => v.push("Dwarven".into()),
+        "Elf" => v.push("Elven".into()),
+        "Halfling" => v.push("Halfling".into()),
+        _ => {}
+    }
+    v
+}
+
+/// The rest of the DCC 0-level sheet, rolled on its own generator so the
+/// game's dice stream (and old saves) stay the same: the birth augur, the
+/// Bountiful harvest hit points and one d24 starting equipment item.
+fn finish_sheet(m: &mut Member, sheet: &mut Rng, equipment: bool) {
+    let augur = Augur::roll(sheet, m.ability("Luck"));
+    m.augur = Some(augur);
+    let harvest = m.lucky("hp");
+    if harvest != 0 && m.level == 0 {
+        m.max_hp = (m.max_hp + harvest).max(1);
+        m.hp = m.max_hp;
+    }
+    if equipment {
+        let item = starting_equipment(sheet.die(24));
+        m.gear.push(item.to_string());
+    }
+}
+
+/// A random 0-level PC (DCC character creation, as in dcc_judge). `sheet`
+/// rolls the augur and equipment (see `finish_sheet`).
+pub fn generate_pc(rng: &mut Rng, sheet: &mut Rng, index: usize, taken: &[String]) -> Member {
     let t = tables();
     let race = pick_race(rng);
     let occ = rng.pick(&t.occupations[&race]).clone();
@@ -111,7 +316,7 @@ pub fn generate_pc(rng: &mut Rng, index: usize, taken: &[String]) -> Member {
         (*rng.pick(&pool)).clone()
     };
     let alignment = rng.pick(&t.alignments).clone();
-    Member {
+    let mut m = Member {
         id: format!("pc{}", index + 1),
         name,
         role: Role::Pc,
@@ -125,17 +330,38 @@ pub fn generate_pc(rng: &mut Rng, index: usize, taken: &[String]) -> Member {
         max_hp: hp,
         status: Status::Ok,
         capacities: vec![],
-        gear: vec![occ.weapon, occ.trade_good],
+        trained_weapon: Some(occ.weapon.clone()),
+        gear: match coins_cp(&occ.trade_good) {
+            Some(_) => vec![occ.weapon],
+            None => vec![occ.weapon, occ.trade_good.clone()],
+        },
         conditions: vec![],
         morale_bonus: 0,
         // DCC: a level-0 character starts with 5d12 copper.
-        money: (0..5).map(|_| rng.die(12) as i64).sum(),
+        // DCC: a level-0 character starts with 5d12 copper, plus the coins
+        // that some occupations (tax collector, merchant...) have as trade good.
+        money: (0..5).map(|_| rng.die(12) as i64).sum::<i64>()
+            + coins_cp(&occ.trade_good).unwrap_or(0),
         alignment,
-    }
+        augur: None,
+        languages: vec![],
+        xp: 0,
+    };
+    m.languages = base_languages(&m.race);
+    finish_sheet(&mut m, sheet, true);
+    m
 }
 
 /// A hireling or follower from its scenario sheet; missing values are rolled.
-pub fn from_character(rng: &mut Rng, id: &str, def: &CharacterDef, role: Role) -> Member {
+/// Hirelings are full characters and get a birth augur from `sheet`;
+/// followers do not.
+pub fn from_character(
+    rng: &mut Rng,
+    sheet: &mut Rng,
+    id: &str,
+    def: &CharacterDef,
+    role: Role,
+) -> Member {
     let race = def.race.clone().unwrap_or_else(|| "Human".into());
     let mut abilities = roll_abilities(rng);
     if let Some(given) = &def.abilities {
@@ -162,7 +388,7 @@ pub fn from_character(rng: &mut Rng, id: &str, def: &CharacterDef, role: Role) -
         Some(a) => capitalize(&a.to_lowercase()),
         None => rng.pick(&tables().alignments).clone(),
     };
-    Member {
+    let mut m = Member {
         id: id.to_string(),
         name,
         role,
@@ -181,7 +407,119 @@ pub fn from_character(rng: &mut Rng, id: &str, def: &CharacterDef, role: Role) -
         morale_bonus: 0,
         money: def.money.as_ref().and_then(|m| m.cp()).unwrap_or(0),
         alignment,
+        augur: None,
+        trained_weapon: None,
+        languages: vec![],
+        xp: 0,
+    };
+    m.languages = base_languages(&m.race);
+    if role != Role::Follower {
+        // Scenario-given hp stay as written; only rolled hp get Bountiful harvest.
+        let given_hp = def.hp.is_some();
+        let hp = (m.hp, m.max_hp);
+        finish_sheet(&mut m, sheet, false);
+        if given_hp {
+            (m.hp, m.max_hp) = hp;
+        }
     }
+    m
+}
+
+fn signed(n: i32) -> String {
+    format!("{n:+}")
+}
+
+impl Member {
+    /// The full DCC character sheet as text lines.
+    pub fn sheet(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let class = match &self.class {
+            Some(c) => format!("level {} {c}", self.level),
+            None => format!("level {}", self.level),
+        };
+        out.push(format!(
+            "{} -- {} {} ({}), {}, {}. XP {}.",
+            self.name,
+            self.race,
+            self.occupation.to_lowercase(),
+            self.role_name(),
+            class,
+            self.alignment,
+            self.xp
+        ));
+        let ab: Vec<String> = ABILITIES
+            .iter()
+            .map(|a| {
+                let v = self.ability(a);
+                format!("{} {v} ({})", &a[..3], signed(ability_modifier(v)))
+            })
+            .collect();
+        out.push(format!("  {}", ab.join(", ")));
+        match &self.augur {
+            Some(a) => out.push(format!("  Birth augur: {}.", a.describe())),
+            None => out.push("  Birth augur: none rolled.".into()),
+        }
+        out.push(format!(
+            "  HP {}/{}, AC {}, initiative {}, speed {}'.",
+            self.hp,
+            self.max_hp,
+            self.ac(),
+            signed(self.initiative()),
+            self.speed()
+        ));
+        out.push(format!(
+            "  Saves: Reflex {}, Fortitude {}, Will {}.",
+            signed(self.save("Reflex", false, false)),
+            signed(self.save("Fortitude", false, false)),
+            signed(self.save("Will", false, false))
+        ));
+        out.push(format!(
+            "  Attack (d20): melee {} (damage {}), missile {} (damage {}).",
+            signed(self.melee_attack(None)),
+            signed(self.melee_damage(None)),
+            signed(self.missile_attack(None)),
+            signed(self.missile_damage(None)),
+        ));
+        if let Some(w) = &self.trained_weapon {
+            let pack = self.lucky("starting_weapon");
+            if pack != 0 {
+                out.push(format!(
+                    "  Trained weapon: {w} ({} attack and damage with it).",
+                    signed(pack)
+                ));
+            } else {
+                out.push(format!("  Trained weapon: {w}."));
+            }
+        }
+        out.push(format!("  Languages: {}.", self.languages.join(", ")));
+        if !self.gear.is_empty() {
+            out.push(format!("  Gear: {}.", self.gear.join(", ")));
+        }
+        out.push(format!(
+            "  Money: {}.",
+            crate::scenario::money_text(self.money)
+        ));
+        if !self.traits.is_empty() || !self.capacities.is_empty() {
+            let t: Vec<String> = self
+                .traits
+                .iter()
+                .chain(self.capacities.iter())
+                .cloned()
+                .collect();
+            out.push(format!("  Traits: {}.", t.join(", ")));
+        }
+        out
+    }
+}
+
+/// A trade good that is only coins (`100 cp`, `4 gp, 14 sp, 27 cp`), in copper.
+fn coins_cp(text: &str) -> Option<i64> {
+    text.split(',').try_fold(0i64, |acc, part| {
+        let mut w = part.split_whitespace();
+        let n: i64 = w.next()?.parse().ok()?;
+        let unit = crate::scenario::coin_value(w.next()?)?;
+        w.next().is_none().then_some(acc + n * unit)
+    })
 }
 
 pub fn capitalize(s: &str) -> String {

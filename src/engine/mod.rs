@@ -35,6 +35,9 @@ pub struct Game {
     depth: u32,
     /// True while a trap trigger (one with `rearm`) runs its effects.
     trap_context: bool,
+    /// Rolling to disarm a trap (an interaction with a `disable` effect):
+    /// Fox's cunning applies.
+    disarm_context: bool,
     /// The object an interaction's `with` matched, for `remove: $with`.
     with_obj: Option<String>,
     /// The amount a `with: money` interaction was given, in copper.
@@ -133,13 +136,14 @@ impl Game {
             })
             .chain(sc.npcs.iter().map(|n| crate::party::capitalize(&n.id)))
             .collect();
+        let mut sheet = sheet_rng(seed, "pcs");
         for i in 0..pcs as usize {
             let taken: Vec<String> = group
                 .iter()
                 .map(|m| m.name.clone())
                 .chain(reserved.iter().cloned())
                 .collect();
-            group.push(generate_pc(&mut rng, i, &taken));
+            group.push(generate_pc(&mut rng, &mut sheet, i, &taken));
         }
 
         let st = State {
@@ -190,6 +194,7 @@ impl Game {
             journal: Vec::new(),
             depth: 0,
             trap_context: false,
+            disarm_context: false,
             with_obj: None,
             with_money: None,
             cmd_money: None,
@@ -716,6 +721,18 @@ impl Game {
 
 fn capital(s: &str) -> String {
     crate::party::capitalize(s)
+}
+
+/// A generator for character sheet rolls (birth augur, starting equipment),
+/// apart from the game's dice so that adding them did not change the rolls
+/// that older saves replay.
+pub(crate) fn sheet_rng(seed: u64, key: &str) -> Rng {
+    // FNV-1a of the key, mixed into the seed.
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in key.bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+    }
+    Rng::new(seed ^ h ^ 0x5348_4545_545f_5243)
 }
 
 pub fn roster_line(m: &Member) -> String {

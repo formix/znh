@@ -328,7 +328,7 @@ npcs:
   rearm: {rounds: 0}             # or once: true (6.5)
   do:                            # effects (6.4)
     - message: "A blade sweeps out of the ceiling!"
-    - damage: {who: {first: 2, not_traits: [small]}, dice: 1d8, check: {ability: Agility, dc: 12}}
+    - damage: {who: {first: 2, not_traits: [small]}, dice: 1d8, check: {ability: Reflex, dc: 12}}
   else: {...}                    # optional, as for interactions
 ```
 
@@ -366,6 +366,13 @@ A map; several keys mean AND. `all`, `any` and `not` combine.
 `capacity` (someone in the group, followers included, has it),
 `party_size: {gte: n}`, `encounter_defeated: <id>`,
 `chance: 0.25`, `check: {ability: Strength, dc: 12, who: best | leader | each}`.
+
+A `check` (and a `damage` effect's `check`) names an ability or one of the
+DCC saving throws `Reflex`, `Fortitude` or `Will` (user decision). An ability
+check is d20 + ability modifier; a save is d20 + the save (Agility, Stamina or
+Personality modifier at level 0). The member's birth augur adds its lucky
+roll where it applies (7.0). Traps should use saves: the Delian blade trap is
+`check: {ability: Reflex, dc: 12}`.
 
 `encounter_defeated` is true when every member is dead, fled, surrendered or
 pacified (attitude made friendly or neutral by talk, a bribe, a reaction roll
@@ -482,6 +489,40 @@ party:
   unless the encounter says so with `targets_followers: true` (an ambush from
   behind, archers, a monster that hunts the weak). Traps can still catch them
   (6.6).
+
+### 7.0 The 0-level character sheet
+
+Every generated PC gets the full DCC 0-level sheet (DCC core rules, chapter
+1; tables from dcc_judge in `data/tables/`):
+
+| Entry | Rule |
+|---|---|
+| Abilities | 3d6 in order: Str, Agi, Sta, Per, Int, Luck; Table 1-1 modifiers |
+| Birth augur | d30 on Table 1-2 (`birth_augurs.yaml`). The lucky roll is the Luck modifier at creation and never changes afterwards, even when Luck is spent or lost |
+| Hit points | 1d4 + Stamina modifier (+ Bountiful harvest), minimum 1 **[A: minimum 1]** |
+| Occupation | Race-weighted roll on the occupations table: trained weapon and trade good. A trade good that is only coins (tax collector, merchant...) goes to the purse |
+| Equipment | one d24 roll on Table 3-4 (`starting_equipment.yaml`) |
+| Money | 5d12 cp |
+| AC | 10 + Agility modifier (+ Charmed house). No armour is worn: the engine has no `wear` action yet |
+| Initiative | Agility modifier (+ Speed of the cobra) |
+| Saves | Reflex = Agi, Fortitude = Sta, Will = Per modifiers (+ save augurs) |
+| Attack | level 0 has no attack bonus: melee Str, missile Agi, melee damage Str (+ attack/damage augurs; Pack hunter with the trained weapon only) |
+| Speed | race speed (`races.yaml`), Wild child 5' per point |
+| Languages | Common; dwarves, elves and halflings also their own tongue **[A]**. DCC's extra languages (Intelligence, Birdsong) come from Appendix L, which dcc_judge has no table for; they are not rolled yet |
+| Alignment, XP | random alignment; XP 0 |
+
+Hirelings also roll a birth augur (they are full characters); followers do
+not. `sheet [member]` shows the sheet; `examine <member>` does too.
+
+Where the lucky roll is applied today: ability checks (Born under the loom),
+saves (Lucky sign, Struck by lightning, Lived through famine, Resisted
+temptation, Guardian angel when a trap's `damage` calls for the save),
+searching (Fox's cunning for hidden things that disarm a trap, Four-leafed
+clover for hidden exits), checks to disarm a trap (an interaction with a
+`disable` effect: Fox's cunning), hit points, AC, initiative, speed. The
+combat augurs (attack, damage, crits, fumbles, mounted, unarmed) are on the
+sheet and ready for round-based combat (plan step 3). Spells, turning,
+corruption, magical healing and poison have no roll in the engine yet.
 
 ### 7.1 Follower morale
 

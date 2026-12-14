@@ -130,6 +130,8 @@ fn a_hireling_keeps_what_he_is_given_after_a_warning() {
 fn overload_doubles_time_and_lowers_agility_checks() {
     let mut g = at_the_hearth();
     g.st.group[0].abilities.insert("Strength".into(), 2);
+    // Weapon and trade good; the d24 starting item is dropped to keep the count.
+    g.st.group[0].gear.truncate(2);
     let pcs_gear = g.st.group[0].gear.len() as i32;
     assert!(pcs_gear >= 2);
     let out = cmd(&mut g, "pc1, take torches");

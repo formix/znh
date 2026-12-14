@@ -1,4 +1,5 @@
-# DCC Table 1-2: birth augur and lucky roll. Roll d30 + Luck modifier at creation.
+# DCC Table 1-2: birth augur and lucky roll. Roll d30 on the table; the lucky roll
+# modifier is the Luck modifier at creation (permanent, it does not change when Luck is spent).
 # applies_to names what the lucky roll modifier (the Luck modifier at creation) affects.
 # Source: https://roll20.net/compendium/dcc/Rules:Character%20Creation
 die: d30
