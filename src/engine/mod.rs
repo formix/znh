@@ -31,6 +31,7 @@ pub struct Game {
     parser: Rc<Parser>,
     out: Vec<String>,
     seed: u64,
+    settings: crate::Settings,
     journal: Vec<String>,
     depth: u32,
     /// True while a trap trigger (one with `rearm`) runs its effects.
@@ -47,8 +48,14 @@ pub struct Game {
 }
 
 impl Game {
-    /// Set up a new game. Call `start` to get the opening text.
+    /// Set up a new game with the default settings. Call `start` to get
+    /// the opening text.
     pub fn new(sc: Scenario, seed: u64) -> Game {
+        Game::with_settings(sc, seed, crate::Settings::default())
+    }
+
+    /// Set up a new game under the given game (campaign) settings.
+    pub fn with_settings(sc: Scenario, seed: u64, settings: crate::Settings) -> Game {
         let sc = Rc::new(sc);
         let mut verbs: Vec<&str> = Vec::new();
         for o in sc.objects.values() {
@@ -137,8 +144,8 @@ impl Game {
             .chain(sc.npcs.iter().map(|n| crate::party::capitalize(&n.id)))
             .collect();
         let mut sheet = sheet_rng(seed, "pcs");
-        // A campaign rule (user decision); fixed until campaigns exist.
-        let min_total = crate::party::MIN_TOTAL_MODIFIER;
+        // A campaign rule: game settings, not the scenario (user decision).
+        let min_total = settings.min_total_modifier;
         for i in 0..pcs as usize {
             let taken: Vec<String> = group
                 .iter()
@@ -193,6 +200,7 @@ impl Game {
             parser,
             out: Vec::new(),
             seed,
+            settings,
             journal: Vec::new(),
             depth: 0,
             trap_context: false,
@@ -235,7 +243,17 @@ impl Game {
 
     /// Rebuild a game from its seed and journal (loading a save).
     pub fn replay(sc: Scenario, seed: u64, journal: &[String]) -> Game {
-        let mut g = Game::new(sc, seed);
+        Game::replay_with(sc, seed, crate::Settings::default(), journal)
+    }
+
+    /// Rebuild a game played under the given settings.
+    pub fn replay_with(
+        sc: Scenario,
+        seed: u64,
+        settings: crate::Settings,
+        journal: &[String],
+    ) -> Game {
+        let mut g = Game::with_settings(sc, seed, settings);
         g.start();
         for line in journal {
             g.command(line);
@@ -251,6 +269,11 @@ impl Game {
 
     pub fn seed(&self) -> u64 {
         self.seed
+    }
+
+    /// The game settings this game was started with.
+    pub fn settings(&self) -> &crate::Settings {
+        &self.settings
     }
 
     pub fn journal(&self) -> &[String] {

@@ -21,6 +21,7 @@ fn znh(dir: &Path, args: &[&str], input: &str) -> String {
         .args(["play", SCENARIO])
         .args(args)
         .current_dir(dir)
+        .env("ZNH_SETTINGS", dir.join("settings.yaml"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -89,6 +90,7 @@ fn ctrl_c_saves_and_exits() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_znh"))
         .args(["play", SCENARIO, "--seed", "3"])
         .current_dir(&dir)
+        .env("ZNH_SETTINGS", dir.join("settings.yaml"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -118,4 +120,60 @@ fn ctrl_c_saves_and_exits() {
     assert!(status.success(), "exit status {status:?}");
     assert!(rest.contains("Resume with:"), "output: {rest}");
     assert_eq!(saved_commands(&dir), vec!["look", "time"]);
+}
+
+/// Sum of the modifiers on each sheet's two ability rows, per sheet.
+fn sheet_totals(out: &str) -> Vec<i32> {
+    let mut totals = Vec::new();
+    let mut cur: Option<i32> = None;
+    for l in out.lines() {
+        if l.contains("│ Str ") || l.contains("│ Per ") {
+            let sum: i32 = l
+                .split('(')
+                .skip(1)
+                .filter_map(|p| p.split(')').next()?.parse::<i32>().ok())
+                .sum();
+            cur = Some(cur.unwrap_or(0) + sum);
+            if l.contains("│ Per ") {
+                totals.push(cur.take().unwrap());
+            }
+        }
+    }
+    totals
+}
+
+#[test]
+fn game_settings_are_created_read_and_kept_in_the_save() {
+    let dir = workdir("settings");
+    // First run writes the default settings file.
+    znh(&dir, &["--seed", "1"], "look\n");
+    let text = std::fs::read_to_string(dir.join("settings.yaml")).expect("settings created");
+    assert!(text.contains("min_total_modifier: 0"), "{text}");
+    // A stricter campaign rule applies to new games.
+    std::fs::write(dir.join("settings.yaml"), "min_total_modifier: 4\n").unwrap();
+    for seed in ["1", "2", "3"] {
+        let out = znh(&dir, &["--seed", seed], "sheet\nsave\n");
+        let totals = sheet_totals(&out);
+        assert_eq!(totals.len(), 4, "{out}");
+        assert!(totals.iter().all(|t| *t >= 4), "{totals:?}\n{out}");
+    }
+    let save = std::fs::read_to_string(dir.join(SAVE)).unwrap();
+    assert!(save.contains("\"min_total_modifier\": 4"), "{save}");
+    // Loading replays with the save's settings, not the file's.
+    std::fs::write(dir.join("settings.yaml"), "min_total_modifier: -18\n").unwrap();
+    let out = znh(&dir, &["--load", SAVE], "sheet\n");
+    let totals = sheet_totals(&out);
+    assert!(totals.iter().all(|t| *t >= 4), "{totals:?}\n{out}");
+    // A typo in the file is an error, not silently ignored.
+    std::fs::write(dir.join("settings.yaml"), "min_total: 4\n").unwrap();
+    let st = Command::new(env!("CARGO_BIN_EXE_znh"))
+        .args(["play", SCENARIO])
+        .current_dir(&dir)
+        .env("ZNH_SETTINGS", dir.join("settings.yaml"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(!st.success());
 }
