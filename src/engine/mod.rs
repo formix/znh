@@ -137,12 +137,8 @@ impl Game {
             .chain(sc.npcs.iter().map(|n| crate::party::capitalize(&n.id)))
             .collect();
         let mut sheet = sheet_rng(seed, "pcs");
-        let min_total = sc
-            .party
-            .pcs
-            .as_ref()
-            .and_then(|p| p.min_total_modifier)
-            .unwrap_or(crate::party::MIN_TOTAL_MODIFIER);
+        // A campaign rule (user decision); fixed until campaigns exist.
+        let min_total = crate::party::MIN_TOTAL_MODIFIER;
         for i in 0..pcs as usize {
             let taken: Vec<String> = group
                 .iter()

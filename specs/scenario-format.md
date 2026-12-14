@@ -461,7 +461,6 @@ Delian blade.
 ```yaml
 party:
   pcs: {count: 4, level: 0, generate: random}     # or a list of pre-mades
-                                                  # min_total_modifier: n (7.0)
   hirelings: {max: 2}
   followers: {max: null}                          # unlimited
   capacities:                                     # scenario adds to the base list
@@ -499,7 +498,7 @@ Every generated PC gets the full DCC 0-level sheet (DCC core rules, chapter
 | Entry | Rule |
 |---|---|
 | Abilities | 3d6 in order: Str, Agi, Sta, Per, Int, Luck; Table 1-1 modifiers |
-| Minimum total (house rule) | Not DCC: if the six modifiers add up to less than 0, all six are rolled again (Purple Sorcerer's generator offers this as "Minimum Total Ability Bonus Allowed Per Sheet"). A scenario sets another floor with `party.pcs.min_total_modifier`; -18 turns it off |
+| Minimum total (house rule) | Not DCC: if the six modifiers add up to less than 0, all six are rolled again (Purple Sorcerer's generator offers this as "Minimum Total Ability Bonus Allowed Per Sheet"). It is a campaign rule (user decision: a campaign is a chain of scenarios), so scenarios cannot change it; the engine fixes it at 0 until campaigns exist |
 | Birth augur | d30 on Table 1-2 (`birth_augurs.yaml`). The lucky roll is the Luck modifier at creation and never changes afterwards, even when Luck is spent or lost |
 | Hit points | 1d4 + Stamina modifier (+ Bountiful harvest), minimum 1 **[A: minimum 1]** |
 | Occupation | Race-weighted roll on the occupations table: trained weapon and trade good. A trade good that is only coins (tax collector, merchant...) goes to the purse |
