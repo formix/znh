@@ -2,7 +2,7 @@
 //! equipment, and the lucky roll applied where the engine rolls.
 
 use znh::dice::Rng;
-use znh::party::{Augur, Member, generate_pc};
+use znh::party::{Augur, MIN_TOTAL_MODIFIER, Member, generate_pc, total_modifier};
 use znh::tables::{ability_modifier, race_speed};
 use znh::{Game, Scenario};
 
@@ -19,7 +19,7 @@ fn pcs(n: u64) -> Vec<Member> {
         .map(|s| {
             let mut rng = Rng::new(s);
             let mut sheet = Rng::new(s ^ 0xABCD);
-            generate_pc(&mut rng, &mut sheet, 0, &[])
+            generate_pc(&mut rng, &mut sheet, 0, &[], MIN_TOTAL_MODIFIER)
         })
         .collect()
 }
@@ -191,11 +191,11 @@ fn bountiful_harvest_adds_hit_points() {
     // Same game dice (abilities, hp); only the sheet dice (augur) change.
     let main = (0..)
         .find(|s| {
-            let m = generate_pc(&mut Rng::new(*s), &mut Rng::new(0), 0, &[]);
+            let m = generate_pc(&mut Rng::new(*s), &mut Rng::new(0), 0, &[], -18);
             ability_modifier(m.ability("Luck")) != 0
         })
         .unwrap();
-    let pc = |t: u64| generate_pc(&mut Rng::new(main), &mut Rng::new(t), 0, &[]);
+    let pc = |t: u64| generate_pc(&mut Rng::new(main), &mut Rng::new(t), 0, &[], -18);
     let harvest = (0..5000)
         .map(pc)
         .find(|m| m.lucky("hp") != 0)
@@ -317,4 +317,32 @@ fn the_sheet_counts_carry_slots_and_picked_up_things() {
     g.st.group[0].abilities.insert("Strength".into(), 1);
     let out = g.command("status pc1").join("\n");
     assert!(out.contains("/1 used, overloaded"), "{out}");
+}
+
+#[test]
+fn weak_pcs_are_rerolled_under_the_house_rule() {
+    let mut weak = 0;
+    for s in 0..500u64 {
+        let by_the_book = generate_pc(&mut Rng::new(s), &mut Rng::new(s ^ 7), 0, &[], -18);
+        let house = generate_pc(&mut Rng::new(s), &mut Rng::new(s ^ 7), 0, &[], 0);
+        assert!(total_modifier(&house.abilities) >= 0);
+        if total_modifier(&by_the_book.abilities) < 0 {
+            weak += 1;
+            assert_ne!(house.abilities, by_the_book.abilities);
+        } else {
+            assert_eq!(house.abilities, by_the_book.abilities, "kept as rolled");
+        }
+    }
+    // About 29% of 3d6-in-order sets total below 0.
+    assert!((100..200).contains(&weak), "{weak} weak of 500");
+    // The game applies the default to every PC.
+    for seed in 0..30 {
+        let g = Game::new(scenario(), seed);
+        for m in &g.st.group {
+            assert!(
+                total_modifier(&m.abilities) >= MIN_TOTAL_MODIFIER,
+                "seed {seed}"
+            );
+        }
+    }
 }

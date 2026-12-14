@@ -294,13 +294,40 @@ fn finish_sheet(m: &mut Member, sheet: &mut Rng, equipment: bool) {
     }
 }
 
+/// House rule, not DCC (user decision): a generated PC whose six ability
+/// modifiers total less than this rerolls all six (3d6 in order again).
+/// Purple Sorcerer's generator has the same option ("Minimum Total Ability
+/// Bonus Allowed Per Sheet"). It is a campaign rule (a campaign chains
+/// scenarios), not a scenario setting; until campaigns exist it is fixed here.
+pub const MIN_TOTAL_MODIFIER: i32 = 0;
+
+/// Sum of the six Table 1-1 modifiers.
+pub fn total_modifier(abilities: &BTreeMap<String, i32>) -> i32 {
+    abilities.values().map(|v| ability_modifier(*v)).sum()
+}
+
 /// A random 0-level PC (DCC character creation, as in dcc_judge). `sheet`
-/// rolls the augur and equipment (see `finish_sheet`).
-pub fn generate_pc(rng: &mut Rng, sheet: &mut Rng, index: usize, taken: &[String]) -> Member {
+/// rolls the augur and equipment (see `finish_sheet`) and any ability
+/// rerolls under the `min_total` house rule.
+pub fn generate_pc(
+    rng: &mut Rng,
+    sheet: &mut Rng,
+    index: usize,
+    taken: &[String],
+    min_total: i32,
+) -> Member {
     let t = tables();
     let race = pick_race(rng);
     let occ = rng.pick(&t.occupations[&race]).clone();
-    let abilities = roll_abilities(rng);
+    let mut abilities = roll_abilities(rng);
+    // Rerolls come from the sheet dice so the game's dice stream only
+    // changes for the PCs that were rerolled.
+    for _ in 0..10_000 {
+        if total_modifier(&abilities) >= min_total {
+            break;
+        }
+        abilities = roll_abilities(sheet);
+    }
     let sta = ability_modifier(abilities["Stamina"]);
     let hp = (rng.die(4) + sta).max(1);
     let pool: Vec<&String> = t
