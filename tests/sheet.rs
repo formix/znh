@@ -55,21 +55,33 @@ fn every_pc_gets_a_complete_level_zero_sheet() {
         assert!(m.max_hp <= base_hp_max.max(1));
         let sheet = m.sheet().join("\n");
         for part in [
-            "Birth augur:",
+            "─ Abilities ",
+            "─ Birth augur ",
+            "Lucky roll",
+            "─ Combat ",
             "HP ",
             "AC ",
-            "initiative",
-            "speed",
-            "Saves: Reflex",
-            "Attack (d20)",
+            "Init ",
+            "Speed ",
+            "─ Saves ",
+            "Reflex ",
+            "Fortitude ",
+            "Will ",
+            "Melee ",
+            "Missile ",
             "Trained weapon:",
-            "Languages:",
+            "─ Gear and money ",
             "Gear:",
             "Money:",
+            "Languages:",
             "XP 0",
         ] {
             assert!(sheet.contains(part), "{part} missing:\n{sheet}");
         }
+        // Every row of the box is the same width.
+        let widths: std::collections::BTreeSet<usize> =
+            m.sheet().iter().map(|l| l.chars().count()).collect();
+        assert_eq!(widths.len(), 1, "ragged box:\n{sheet}");
     }
     assert_eq!(augurs.len(), 30, "every birth augur comes up");
 }
@@ -133,21 +145,45 @@ fn derived_values_follow_dcc_and_the_augur() {
 }
 
 #[test]
-fn the_sheet_command_shows_every_pc() {
+fn status_with_a_name_shows_the_sheet() {
     let mut g = Game::new(scenario(), 3);
     g.start();
+    // Bare `status` stays the marching order.
+    let out = g.command("status").join("\n");
+    assert!(
+        out.contains("Marching order") && !out.contains('┌'),
+        "{out}"
+    );
     let out = g.command("sheet").join("\n");
-    assert_eq!(out.matches("Birth augur:").count(), 4, "{out}");
+    assert_eq!(out.matches("─ Birth augur ").count(), 4, "{out}");
     let name = g.st.group[1].name.clone();
-    let out = g
-        .command(&format!("sheet {}", name.to_lowercase()))
-        .join("\n");
-    assert_eq!(out.matches("Birth augur:").count(), 1, "{out}");
-    assert!(out.starts_with(&name), "{out}");
-    let out = g
-        .command(&format!("examine {}", name.to_lowercase()))
-        .join("\n");
-    assert!(out.contains("Saves: Reflex"), "{out}");
+    for verb in ["status", "sheet", "examine"] {
+        let out = g
+            .command(&format!("{verb} {}", name.to_lowercase()))
+            .join("\n");
+        assert_eq!(out.matches("─ Birth augur ").count(), 1, "{verb}: {out}");
+        assert!(out.contains(&format!("│ {name} ")), "{verb}: {out}");
+    }
+    let out = g.command("status pc1").join("\n");
+    assert!(out.contains(&g.st.group[0].name), "{out}");
+}
+
+#[test]
+fn a_hireling_has_a_sheet_too() {
+    let mut g = Game::new(scenario(), 3);
+    g.start();
+    for c in ["fight", "go inn", "recruit brannoc"] {
+        g.command(c);
+        while g.in_combat() {
+            g.command("fight");
+        }
+    }
+    let out = g.command("status brannoc").join("\n");
+    assert!(
+        out.contains("(hireling)") && out.contains("Lucky roll"),
+        "{out}"
+    );
+    assert!(!out.contains('_'), "gear ids are shown as words: {out}");
 }
 
 #[test]

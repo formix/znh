@@ -68,8 +68,17 @@ fn check(dir: &str) -> i32 {
 
 fn print(lines: &[String]) {
     for l in lines {
-        println!("{}", wrap(l, 78));
+        if preformatted(l) {
+            println!("{l}");
+        } else {
+            println!("{}", wrap(l, 78));
+        }
     }
+}
+
+/// Box-drawn lines (the character sheet) are laid out already: no rewrap.
+fn preformatted(line: &str) -> bool {
+    line.starts_with(|c: char| ('\u{2500}'..='\u{257F}').contains(&c))
 }
 
 fn wrap(text: &str, width: usize) -> String {

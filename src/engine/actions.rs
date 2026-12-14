@@ -24,7 +24,7 @@ enum Found {
 }
 
 const HELP: &str = "Commands: look, examine <thing>, take/drop <thing>, give <thing> to <member>, take <thing> from <member>, \
-<member>, take <thing>, inventory, status, sheet [member], search [thing], \
+<member>, take <thing>, inventory, status [member] (a character sheet; also `sheet`), search [thing], \
 go <direction or place> (or n, s, e, w, u, d), open/close <thing>, light/douse torch, talk to <someone>, \
 ask <someone> about <topic>, recruit/dismiss <someone>, order <member> first|last, wait [minutes], camp (8 hours), time, \
 attack <foes>; in combat: fight, flee [direction], parley, surrender. Scenario verbs (read, swear, sneak...) work \
@@ -540,8 +540,8 @@ impl Game {
                 self.say(format!("It is {c}."));
             }
             "inventory" => self.inventory(),
-            "status" => self.status(),
-            "sheet" => self.sheet(&p.direct),
+            "status" if p.direct.is_empty() => self.status(),
+            "status" | "sheet" => self.sheet(&p.direct),
             "wait" => {
                 let n = p
                     .direct
@@ -853,6 +853,8 @@ impl Game {
             }
         };
         for i in who {
+            // A blank line first keeps the box clear of the prompt.
+            self.say(String::new());
             for l in self.st.group[i].sheet() {
                 self.say(l);
             }
@@ -872,6 +874,7 @@ impl Game {
         for l in lines {
             self.say(l);
         }
+        self.say("(`status <name>` shows a character sheet.)".into());
     }
 
     /// An exit from here matching a direction or the words of its end.

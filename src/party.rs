@@ -429,86 +429,220 @@ fn signed(n: i32) -> String {
     format!("{n:+}")
 }
 
-impl Member {
-    /// The full DCC character sheet as text lines.
-    pub fn sheet(&self) -> Vec<String> {
-        let mut out = Vec::new();
-        let class = match &self.class {
-            Some(c) => format!("level {} {c}", self.level),
-            None => format!("level {}", self.level),
-        };
-        out.push(format!(
-            "{} -- {} {} ({}), {}, {}. XP {}.",
-            self.name,
-            self.race,
-            self.occupation.to_lowercase(),
-            self.role_name(),
-            class,
-            self.alignment,
-            self.xp
-        ));
-        let ab: Vec<String> = ABILITIES
-            .iter()
-            .map(|a| {
-                let v = self.ability(a);
-                format!("{} {v} ({})", &a[..3], signed(ability_modifier(v)))
-            })
-            .collect();
-        out.push(format!("  {}", ab.join(", ")));
-        match &self.augur {
-            Some(a) => out.push(format!("  Birth augur: {}.", a.describe())),
-            None => out.push("  Birth augur: none rolled.".into()),
+/// Inside width of the boxed character sheet, in characters.
+const SHEET_WIDTH: usize = 58;
+
+/// A boxed sheet drawn with box-drawing characters, one line per row.
+struct Boxed {
+    lines: Vec<String>,
+}
+
+impl Boxed {
+    fn new() -> Boxed {
+        Boxed {
+            lines: vec![format!("┌{}┐", "─".repeat(SHEET_WIDTH + 2))],
         }
-        out.push(format!(
-            "  HP {}/{}, AC {}, initiative {}, speed {}'.",
-            self.hp,
-            self.max_hp,
-            self.ac(),
-            signed(self.initiative()),
-            self.speed()
+    }
+
+    /// A row; text too wide is wrapped at spaces.
+    fn row(&mut self, text: &str) {
+        for l in wrap(text, SHEET_WIDTH) {
+            let pad = SHEET_WIDTH - l.chars().count();
+            self.lines.push(format!("│ {l}{} │", " ".repeat(pad)));
+        }
+    }
+
+    /// Left text and right text on one row.
+    fn split_row(&mut self, left: &str, right: &str) {
+        let used = left.chars().count() + right.chars().count();
+        if used + 1 > SHEET_WIDTH {
+            self.row(left);
+            self.row(right);
+        } else {
+            self.row(&format!("{left}{}{right}", " ".repeat(SHEET_WIDTH - used)));
+        }
+    }
+
+    /// Cells in fixed-width columns.
+    fn columns(&mut self, cells: &[String], width: usize) {
+        let line: String = cells
+            .iter()
+            .map(|c| format!("{c:<width$}"))
+            .collect::<String>()
+            .trim_end()
+            .to_string();
+        self.row(&line);
+    }
+
+    fn section(&mut self, title: &str) {
+        let used = title.chars().count() + 3;
+        self.lines.push(format!(
+            "├─ {title} {}┤",
+            "─".repeat(SHEET_WIDTH + 2 - used)
         ));
-        out.push(format!(
-            "  Saves: Reflex {}, Fortitude {}, Will {}.",
-            signed(self.save("Reflex", false, false)),
-            signed(self.save("Fortitude", false, false)),
-            signed(self.save("Will", false, false))
-        ));
-        out.push(format!(
-            "  Attack (d20): melee {} (damage {}), missile {} (damage {}).",
-            signed(self.melee_attack(None)),
-            signed(self.melee_damage(None)),
-            signed(self.missile_attack(None)),
-            signed(self.missile_damage(None)),
-        ));
+    }
+
+    fn finish(mut self) -> Vec<String> {
+        self.lines
+            .push(format!("└{}┘", "─".repeat(SHEET_WIDTH + 2)));
+        self.lines
+    }
+}
+
+/// Greedy word wrap; a word longer than the width is cut.
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut line = String::new();
+    for word in text.split(' ') {
+        let mut word = word.to_string();
+        while word.chars().count() > width {
+            let head: String = word.chars().take(width).collect();
+            word = word.chars().skip(width).collect();
+            if !line.is_empty() {
+                out.push(std::mem::take(&mut line));
+            }
+            out.push(head);
+        }
+        let len = line.chars().count();
+        if len > 0 && len + 1 + word.chars().count() > width {
+            out.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(&word);
+    }
+    if !line.is_empty() || out.is_empty() {
+        out.push(line);
+    }
+    out
+}
+
+impl Member {
+    /// The full DCC character sheet, boxed for a terminal.
+    pub fn sheet(&self) -> Vec<String> {
+        let mut b = Boxed::new();
+        b.split_row(
+            &self.name,
+            &format!(
+                "{} {} ({})",
+                self.race,
+                self.occupation.to_lowercase(),
+                self.role_name()
+            ),
+        );
+        let class = match &self.class {
+            Some(c) => format!("Level {} {c}", self.level),
+            None => format!("Level {}", self.level),
+        };
+        b.split_row(
+            &format!("{class} · {} · XP {}", self.alignment, self.xp),
+            &format!("HP {}/{} · {}", self.hp, self.max_hp, self.status_word()),
+        );
+
+        b.section("Abilities");
+        let cell = |a: &str| {
+            let v = self.ability(a);
+            let short = if a == "Luck" { "Luck" } else { &a[..3] };
+            format!("{short:<4} {v:>2} ({})", signed(ability_modifier(v)))
+        };
+        b.columns(&["Strength", "Agility", "Stamina"].map(cell), 19);
+        b.columns(&["Personality", "Intelligence", "Luck"].map(cell), 19);
+
+        b.section("Birth augur");
+        match &self.augur {
+            Some(a) => {
+                b.row(&format!("{} (d30: {})", a.name, a.roll));
+                b.row(&format!(
+                    "Lucky roll {} to {}",
+                    signed(a.modifier),
+                    augur_target_text(&a.applies_to)
+                ));
+            }
+            None => b.row("None rolled."),
+        }
+
+        b.section("Combat");
+        b.columns(
+            &[
+                format!("AC {}", self.ac()),
+                format!("Init {}", signed(self.initiative())),
+                format!("Speed {}'", self.speed()),
+            ],
+            19,
+        );
+        b.columns(
+            &[
+                format!(
+                    "Melee {} (dmg {})",
+                    signed(self.melee_attack(None)),
+                    signed(self.melee_damage(None))
+                ),
+                format!(
+                    "Missile {} (dmg {})",
+                    signed(self.missile_attack(None)),
+                    signed(self.missile_damage(None))
+                ),
+            ],
+            29,
+        );
         if let Some(w) = &self.trained_weapon {
             let pack = self.lucky("starting_weapon");
             if pack != 0 {
-                out.push(format!(
-                    "  Trained weapon: {w} ({} attack and damage with it).",
+                b.row(&format!(
+                    "Trained weapon: {w} ({} to hit and damage)",
                     signed(pack)
                 ));
             } else {
-                out.push(format!("  Trained weapon: {w}."));
+                b.row(&format!("Trained weapon: {w}"));
             }
         }
-        out.push(format!("  Languages: {}.", self.languages.join(", ")));
-        if !self.gear.is_empty() {
-            out.push(format!("  Gear: {}.", self.gear.join(", ")));
+
+        b.section("Saves");
+        b.columns(
+            &[
+                format!("Reflex {}", signed(self.save("Reflex", false, false))),
+                format!("Fortitude {}", signed(self.save("Fortitude", false, false))),
+                format!("Will {}", signed(self.save("Will", false, false))),
+            ],
+            19,
+        );
+
+        b.section("Gear and money");
+        if self.gear.is_empty() {
+            b.row("Gear: nothing.");
+        } else {
+            let gear: Vec<String> = self.gear.iter().map(|g| g.replace('_', " ")).collect();
+            b.row(&format!("Gear: {}", gear.join(", ")));
         }
-        out.push(format!(
-            "  Money: {}.",
+        b.row(&format!(
+            "Money: {}",
             crate::scenario::money_text(self.money)
         ));
-        if !self.traits.is_empty() || !self.capacities.is_empty() {
-            let t: Vec<String> = self
-                .traits
-                .iter()
-                .chain(self.capacities.iter())
-                .cloned()
-                .collect();
-            out.push(format!("  Traits: {}.", t.join(", ")));
+
+        b.section("Other");
+        b.row(&format!("Languages: {}", self.languages.join(", ")));
+        let t: Vec<String> = self
+            .traits
+            .iter()
+            .chain(self.capacities.iter())
+            .cloned()
+            .collect();
+        if !t.is_empty() {
+            b.row(&format!("Traits: {}", t.join(", ")));
         }
-        out
+        if !self.conditions.is_empty() {
+            b.row(&format!("Conditions: {}", self.conditions.join(", ")));
+        }
+        b.finish()
+    }
+
+    fn status_word(&self) -> &'static str {
+        match self.status {
+            Status::Ok => "up",
+            Status::Down => "down",
+            Status::Dead => "dead",
+        }
     }
 }
 
