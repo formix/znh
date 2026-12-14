@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::scenario::{Check, Condition, Who, WhoFilter};
-use crate::tables::ability_name;
+use crate::tables::{ability_name, save_name};
 
 /// What happened while evaluating a condition.
 #[derive(Default)]
@@ -165,32 +165,63 @@ impl Game {
         true
     }
 
-    /// Roll a d20 ability check for one member and report it.
+    /// Roll a d20 ability check or saving throw for one member and report
+    /// it. The birth augur's lucky roll applies: Born under the loom to
+    /// ability (skill) checks; Lucky sign, the Reflex/Fortitude/Will augurs
+    /// and, inside a trap, Guardian angel to saves.
     pub(super) fn roll_check(&mut self, i: usize, ability: &str, dc: i32) -> bool {
         let m = &self.st.group[i];
         let name = m.name.clone();
-        let ability = ability_name(ability).unwrap_or("Luck");
-        let modifier = m.modifier(ability);
-        let die = self.check_die(i, ability);
+        let (label, die, modifier, lucky) = match save_name(ability) {
+            Some(save) => {
+                let base = m.modifier(save_ability(save));
+                let total = m.save(save, self.trap_context, false);
+                (
+                    format!("{save} save"),
+                    self.check_die(i, save_ability(save)),
+                    base,
+                    total - base,
+                )
+            }
+            None => {
+                let ability = ability_name(ability).unwrap_or("Luck");
+                (
+                    format!("{ability} check"),
+                    self.check_die(i, ability),
+                    m.modifier(ability),
+                    m.skill_bonus()
+                        + if self.disarm_context {
+                            m.lucky("find_traps")
+                        } else {
+                            0
+                        },
+                )
+            }
+        };
         let roll = self.rng.die(die);
-        let total = roll + modifier;
+        let total = roll + modifier + lucky;
         let ok = total >= dc;
+        let luck = if lucky != 0 {
+            format!("{lucky:+} augur")
+        } else {
+            String::new()
+        };
         self.say(format!(
-            "({name}, {ability} check: d{die} {roll}{modifier:+} = {total} vs DC {dc}, {})",
+            "({name}, {label}: d{die} {roll}{modifier:+}{luck} = {total} vs DC {dc}, {})",
             if ok { "success" } else { "failure" }
         ));
         ok
     }
 
     pub(super) fn check(&mut self, ch: &Check) -> bool {
-        let ability = ability_name(&ch.ability).unwrap_or("Luck");
+        let ability = ch.ability.as_str();
         let who = ch.who.clone().unwrap_or(Who::Word("best".into()));
         let members: Vec<usize> = match &who {
             Who::Word(w) if w == "best" => {
                 let best = self
                     .active_up()
                     .into_iter()
-                    .max_by_key(|i| (self.st.group[*i].modifier(ability), -(*i as i32)));
+                    .max_by_key(|i| (check_modifier(&self.st.group[*i], ability), -(*i as i32)));
                 best.into_iter().collect()
             }
             Who::Word(w) if w == "each" => self.active_up(),
@@ -262,4 +293,21 @@ pub(super) fn matches_filter(m: &Member, f: &WhoFilter) -> bool {
     f.traits.iter().all(|t| m.traits.contains(t))
         && !f.not_traits.iter().any(|t| m.traits.contains(t))
         && (f.races.is_empty() || f.races.contains(&m.race))
+}
+
+/// The ability a DCC saving throw uses at level 0.
+pub(super) fn save_ability(save: &str) -> &'static str {
+    match save {
+        "Reflex" => "Agility",
+        "Fortitude" => "Stamina",
+        _ => "Personality",
+    }
+}
+
+/// A member's modifier for a check or save, to pick the best roller.
+fn check_modifier(m: &Member, ability: &str) -> i32 {
+    match save_name(ability) {
+        Some(save) => m.save(save, false, false),
+        None => m.modifier(ability_name(ability).unwrap_or("Luck")) + m.skill_bonus(),
+    }
 }

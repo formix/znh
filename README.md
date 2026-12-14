@@ -22,8 +22,8 @@ cargo test
 
 In the game: `help`, `look`, `x statue`, `n`/`go north`, `take torches`,
 `search floor`, `ask odda about pip`, `recruit brannoc`, `order brannoc first`,
-`put out the burning barn`, `sneak past the goblins`, `swear oath`, `status`,
-`inventory`, `wait 30`, `time`, `save [file]`, `load <file>`, `exit`.
+`put out the burning barn`, `sneak past the goblins`, `swear oath`, `status [member]`,
+`sheet`, `inventory`, `wait 30`, `time`, `save [file]`, `load <file>`, `exit`.
 
 `exit` (or `quit`) asks `Save and exit? (y/n)`; yes saves and leaves. Ctrl+C
 (and Ctrl+D / Ctrl+Z at the prompt) saves and leaves without asking. The game
@@ -46,10 +46,12 @@ Done:
   Errors say where: `scenes[0].objects[0].interactions[0].do[0]: unknown
   variant set_sate`.
 - **Dice** (`src/dice.rs`): `NdS±M`, `d%`, DCC dice chain, seeded SplitMix64
-  RNG. **Tables** (`src/tables.rs`): Table 1-1 modifiers, races, occupations,
-  names, 2d6 reaction, embedded from `data/tables/`.
-- **Group** (`src/party.rs`): random 0-level PCs (race, occupation, 3d6,
-  hp), hirelings and followers from scenario sheets, race traits
+  RNG. **Tables** (`src/tables.rs`): Table 1-1 modifiers, Table 1-2 birth
+  augurs, Table 3-4 starting equipment, races, occupations, names, 2d6
+  reaction, embedded from `data/tables/`.
+- **Group** (`src/party.rs`): random 0-level PCs with the full DCC sheet
+  (race, occupation, 3d6, birth augur and lucky roll, hp, AC, saves,
+  initiative, speed, languages, d24 equipment, 5d12 cp; spec 7.0), hirelings and followers from scenario sheets, race traits
   (`small`, `light`), marching order.
 - **Parser** (`src/parser.rs`): built-in verbs and synonyms, phrasal verbs
   contiguous or split (`put the barn out`), authored verbs from the

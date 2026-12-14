@@ -334,7 +334,8 @@ impl Game {
             return;
         };
         let def = &sc.characters[&char_id];
-        let member = crate::party::from_character(&mut self.rng, npc_id, def, role);
+        let mut sheet = super::sheet_rng(self.seed, npc_id);
+        let member = crate::party::from_character(&mut self.rng, &mut sheet, npc_id, def, role);
         self.say(format!(
             "{} joins the group as a {}.",
             member.name,

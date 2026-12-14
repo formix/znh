@@ -24,7 +24,7 @@ enum Found {
 }
 
 const HELP: &str = "Commands: look, examine <thing>, take/drop <thing>, give <thing> to <member>, take <thing> from <member>, \
-<member>, take <thing>, inventory, status, search [thing], \
+<member>, take <thing>, inventory, status [member] (a character sheet; also `sheet`), search [thing], \
 go <direction or place> (or n, s, e, w, u, d), open/close <thing>, light/douse torch, talk to <someone>, \
 ask <someone> about <topic>, recruit/dismiss <someone>, order <member> first|last, wait [minutes], camp (8 hours), time, \
 attack <foes>; in combat: fight, flee [direction], parley, surrender. Scenario verbs (read, swear, sneak...) work \
@@ -97,7 +97,9 @@ impl Game {
             "flee" | "go" => self.combat_flee(&p.direct),
             "parley" | "talk" | "ask" => self.combat_parley(),
             "surrender" => self.combat_surrender(),
-            "look" | "status" | "inventory" | "time" | "help" | "examine" => self.builtin(p),
+            "look" | "status" | "sheet" | "inventory" | "time" | "help" | "examine" => {
+                self.builtin(p)
+            }
             _ => self.say(
                 "You are fighting! `fight`, `flee <direction>`, `parley` or `surrender`.".into(),
             ),
@@ -480,10 +482,15 @@ impl Game {
                 self.with_obj = bound;
             }
             let mut ctx = EvalCtx::default();
+            self.disarm_context = inter
+                .effects
+                .iter()
+                .any(|e| matches!(e, crate::scenario::Effect::Disable(_)));
             let ok = match &inter.cond {
                 Some(c) => self.eval(c, &mut ctx),
                 None => true,
             };
+            self.disarm_context = false;
             let minutes = inter.minutes.unwrap_or(1);
             if ok {
                 if let Some(t) = &inter.text {
@@ -533,7 +540,8 @@ impl Game {
                 self.say(format!("It is {c}."));
             }
             "inventory" => self.inventory(),
-            "status" => self.status(),
+            "status" if p.direct.is_empty() => self.status(),
+            "status" | "sheet" => self.sheet(&p.direct),
             "wait" => {
                 let n = p
                     .direct
@@ -766,15 +774,8 @@ impl Game {
                 }
             }
             Found::One(Ref::Member(i)) => {
-                let m = self.st.group[i].clone();
-                let ab: Vec<String> = m
-                    .abilities
-                    .iter()
-                    .map(|(k, v)| format!("{} {v}", &k[..3]))
-                    .collect();
-                self.say(format!("{} -- {}", roster_line(&m).trim(), ab.join(", ")));
-                if !m.gear.is_empty() {
-                    self.say(format!("Gear: {}.", m.gear.join(", ")));
+                for l in self.st.group[i].sheet() {
+                    self.say(l);
                 }
             }
             Found::One(Ref::Enc(e)) => {
@@ -831,6 +832,35 @@ impl Game {
         }
     }
 
+    /// `sheet [member]`: the full DCC character sheet of one member, or of
+    /// every PC and hireling.
+    fn sheet(&mut self, words: &[String]) {
+        let who: Vec<usize> = if words.is_empty() {
+            (0..self.st.group.len())
+                .filter(|i| self.st.group[*i].is_active_role())
+                .collect()
+        } else {
+            match self.resolve(words, false) {
+                Found::One(Ref::Member(i)) => vec![i],
+                Found::Many(refs) => {
+                    self.ambiguous(&refs);
+                    return;
+                }
+                _ => {
+                    self.say("No one in the group by that name.".into());
+                    return;
+                }
+            }
+        };
+        for i in who {
+            // A blank line first keeps the box clear of the prompt.
+            self.say(String::new());
+            for l in self.st.group[i].sheet() {
+                self.say(l);
+            }
+        }
+    }
+
     fn status(&mut self) {
         let c = self.st.clock();
         self.say(format!("It is {c}. Marching order:"));
@@ -844,6 +874,7 @@ impl Game {
         for l in lines {
             self.say(l);
         }
+        self.say("(`status <name>` shows a character sheet.)".into());
     }
 
     /// An exit from here matching a direction or the words of its end.
@@ -1007,14 +1038,22 @@ impl Game {
             }
         };
         let here = Loc::Scene(self.st.scene.clone());
-        let mut hidden: Vec<(String, String, i32)> = Vec::new();
+        // (id, label, dc, augur): Fox's cunning finds traps (a hidden thing
+        // that can disarm a trap), Four-leafed clover finds secret doors.
+        let mut hidden: Vec<(String, String, i32, &str)> = Vec::new();
         for (id, o) in &sc.objects {
             if let Some(h) = &o.hidden
                 && h.find.as_ref().is_some_and(|f| targets.contains(f))
                 && self.st.object_loc.get(id) == Some(&here)
                 && !self.st.revealed.contains(id)
             {
-                hidden.push((id.clone(), o.name.clone(), h.dc));
+                let trap = o.interactions.iter().any(|i| {
+                    i.effects
+                        .iter()
+                        .any(|e| matches!(e, crate::scenario::Effect::Disable(_)))
+                });
+                let augur = if trap { "find_traps" } else { "" };
+                hidden.push((id.clone(), o.name.clone(), h.dc, augur));
             }
         }
         for t in &sc.transitions {
@@ -1024,7 +1063,12 @@ impl Game {
                     && h.find.as_ref().is_some_and(|f| targets.contains(f))
                     && !self.st.revealed.contains(&t.id)
                 {
-                    hidden.push((t.id.clone(), "a hidden way".into(), h.dc));
+                    hidden.push((
+                        t.id.clone(),
+                        "a hidden way".into(),
+                        h.dc,
+                        "find_secret_doors",
+                    ));
                 }
             }
         }
@@ -1041,18 +1085,24 @@ impl Game {
         else {
             return;
         };
-        let (name, m) = (
-            self.st.group[best].name.clone(),
-            self.st.group[best].modifier("Personality"),
-        );
+        let searcher = self.st.group[best].clone();
+        let (name, m) = (searcher.name.clone(), searcher.modifier("Personality"));
         let roll = self.rng.die(die);
         self.say(format!(
             "{name} searches carefully. (d{die} {roll}{m:+} = {})",
             roll + m
         ));
         let mut found = Vec::new();
-        for (id, label, dc) in hidden {
-            if roll + m >= dc {
+        for (id, label, dc, augur) in hidden {
+            let lucky = if augur.is_empty() {
+                0
+            } else {
+                searcher.lucky(augur)
+            };
+            if roll + m + lucky >= dc {
+                if lucky != 0 && roll + m < dc {
+                    self.say(format!("({name}'s birth augur helps: {lucky:+}.)"));
+                }
                 self.st.revealed.insert(id);
                 found.push(label);
             }

@@ -247,7 +247,7 @@ scenes:
           - message: >-
               A flagstone sinks with a click. A rusted blade the length of a
               man sweeps out of the ceiling slot in a whistling arc!
-          - damage: {who: {first: 2, not_traits: [small]}, dice: 1d8, check: {ability: Agility, dc: 12}}
+          - damage: {who: {first: 2, not_traits: [small]}, dice: 1d8, check: {ability: Reflex, dc: 12}}
           - loud: true
 
   - id: statue_chamber

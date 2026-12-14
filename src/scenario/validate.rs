@@ -96,6 +96,13 @@ impl V<'_> {
             ));
         }
     }
+    /// A check rolls an ability or a DCC saving throw (Reflex, Fortitude, Will).
+    fn check_ability(&mut self, a: &str, at: &str) {
+        if ability_name(a).is_none() && crate::tables::save_name(a).is_none() {
+            self.err(format!("{at}: unknown ability or save `{a}`"));
+        }
+    }
+
     fn ability(&mut self, a: &str, at: &str) {
         if ability_name(a).is_none() {
             self.err(format!("{at}: unknown ability `{a}`"));
@@ -445,7 +452,7 @@ impl V<'_> {
             self.err(format!("{at}: unknown capacity `{cap}`"));
         }
         if let Some(ch) = &c.check {
-            self.ability(&ch.ability, at);
+            self.check_ability(&ch.ability, at);
             self.who(&ch.who, at);
         }
         if let Some(name) = c
@@ -536,7 +543,7 @@ impl V<'_> {
                 self.dice(&d.dice, at);
                 self.who(&d.who, at);
                 if let Some(c) = &d.check {
-                    self.ability(&c.ability, at);
+                    self.check_ability(&c.ability, at);
                 }
             }
             Effect::Heal(h) => {
